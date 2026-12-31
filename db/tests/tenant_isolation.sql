@@ -161,6 +161,12 @@ SELECT pg_temp.expect_blocked(
 SELECT pg_temp.expect_blocked(
     $q$DELETE FROM audit_log WHERE provider_id = '11111111-1111-1111-1111-111111111111'$q$,
     'privileged DELETE audit_log (trigger)', true);
+-- Carve-out abuse (KUB-38 Finding 2): changing id together with nulling
+-- actor_user_id must NOT pass the FK exception (every column compared).
+SELECT pg_temp.expect_blocked(
+    $q$UPDATE audit_log SET id = gen_random_uuid(), actor_user_id = NULL
+       WHERE provider_id = '11111111-1111-1111-1111-111111111111' AND actor_user_id IS NOT NULL$q$,
+    'privileged UPDATE audit_log id+actor (carve-out abuse)', true);
 
 -- 7) Deleting an actor user nulls ONLY actor_user_id (KUB-37 Finding 2):
 -- audit rows survive with provider_id intact and no dangling actor link.
@@ -213,6 +219,89 @@ SELECT pg_temp.expect_blocked(
     'viewer provider-level UPDATE providers', false);
 
 RESET ROLE;
+
+-- 8b) Audit visibility (KUB-38 Finding 3): customer-scoped sessions see
+-- ONLY their own customer's audit rows — not provider-wide (NULL
+-- customer) rows. Seed extra rows as superuser, then read as viewer.
+INSERT INTO audit_log (provider_id, customer_id, action) VALUES
+    ('11111111-1111-1111-1111-111111111111', NULL, 'provider.wide.event'),
+    ('11111111-1111-1111-1111-111111111111', 'a2222222-2222-2222-2222-222222222222', 'other.customer.event');
+-- Write side (app role under customer ctx): provider-wide audit INSERT
+-- rejected by WITH CHECK; own-customer audit INSERT allowed.
+SET LOCAL ROLE kubeservice_app;
+SET LOCAL app.provider_id = '11111111-1111-1111-1111-111111111111';
+SET LOCAL app.customer_id = 'a1111111-1111-1111-1111-111111111111';
+SELECT pg_temp.expect_blocked(
+    $q$INSERT INTO audit_log (provider_id, customer_id, action)
+       VALUES ('11111111-1111-1111-1111-111111111111', NULL, 'sneaky.wide')$q$,
+    'customer-ctx INSERT provider-wide audit row (WITH CHECK)', false);
+INSERT INTO audit_log (provider_id, customer_id, action)
+VALUES ('11111111-1111-1111-1111-111111111111', 'a1111111-1111-1111-1111-111111111111', 'own.customer.event');
+RESET ROLE;
+SET LOCAL ROLE kubeservice_viewer;
+SET LOCAL app.provider_id = '11111111-1111-1111-1111-111111111111';
+SET LOCAL app.customer_id = 'a1111111-1111-1111-1111-111111111111';
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM audit_log WHERE action IN ('provider.wide.event', 'other.customer.event')) THEN
+        RAISE EXCEPTION 'FAIL: customer session leaked provider-wide/other-customer audit rows';
+    END IF;
+    IF (SELECT count(*) FROM audit_log) <> 2 THEN
+        RAISE EXCEPTION 'FAIL: customer session must see exactly its own 2 audit rows, saw %', (SELECT count(*) FROM audit_log);
+    END IF;
+END $$;
+-- Provider context (no customer) still sees all provider audit rows.
+SET LOCAL app.customer_id = '';
+DO $$
+BEGIN
+    IF (SELECT count(*) FROM audit_log) <> 5 THEN
+        RAISE EXCEPTION 'FAIL: provider session must see all 5 P1 audit rows, saw %', (SELECT count(*) FROM audit_log);
+    END IF;
+END $$;
+RESET ROLE;
+
+-- 9) Genuine non-superuser session (KUB-38 Finding 1): switch SESSION
+-- authorization to kubeservice_app so SET ROLE is checked against real
+-- membership (migration 000005), not superuser bypass. This section must
+-- stay last: a non-superuser cannot switch session authorization back
+-- inside this psql session. Tenant GUCs are set explicitly here so this
+-- section does not depend on state left by earlier sections.
+SET LOCAL app.provider_id = '11111111-1111-1111-1111-111111111111';
+SET LOCAL app.customer_id = 'a1111111-1111-1111-1111-111111111111';
+SET SESSION AUTHORIZATION kubeservice_app;
+DO $$
+BEGIN
+    IF session_user::text <> 'kubeservice_app' THEN
+        RAISE EXCEPTION 'FAIL: session_user must be kubeservice_app, got %', session_user;
+    END IF;
+    IF (SELECT rolsuper FROM pg_roles WHERE rolname = session_user::text) THEN
+        RAISE EXCEPTION 'FAIL: session_user must not be superuser (test would prove nothing)';
+    END IF;
+END $$;
+SET LOCAL ROLE kubeservice_viewer;
+DO $$
+BEGIN
+    IF CURRENT_USER::text <> 'kubeservice_viewer' THEN
+        RAISE EXCEPTION 'FAIL: SET ROLE kubeservice_viewer did not take effect';
+    END IF;
+    IF (SELECT count(*) FROM clusters) <> 1 THEN
+        RAISE EXCEPTION 'FAIL: non-superuser viewer session must read its own 1 cluster';
+    END IF;
+END $$;
+SELECT pg_temp.expect_blocked(
+    $q$INSERT INTO clusters (provider_id, customer_id, name)
+       VALUES ('11111111-1111-1111-1111-111111111111', 'a1111111-1111-1111-1111-111111111111', 'session-viewer-evil')$q$,
+    'non-superuser session: viewer INSERT denied', false);
+RESET ROLE;
+DO $$
+BEGIN
+    IF CURRENT_USER::text <> 'kubeservice_app' THEN
+        RAISE EXCEPTION 'FAIL: RESET ROLE must restore kubeservice_app';
+    END IF;
+END $$;
+INSERT INTO clusters (provider_id, customer_id, name)
+VALUES ('11111111-1111-1111-1111-111111111111', 'a1111111-1111-1111-1111-111111111111', 'session-app-ok');
+
 ROLLBACK;
 
 \echo 'tenant_isolation: PASS'

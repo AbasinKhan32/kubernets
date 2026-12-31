@@ -17,6 +17,9 @@ PostgreSQL schema for KubeService Report. Entities follow the Notion
   RLS `WITH CHECK` also enforces the customer scope.
 - `migrations/000004_viewer_role.{up,down}.sql` — SELECT-only
   `kubeservice_viewer` role for `customer_viewer` sessions.
+- `migrations/000005_viewer_membership.{up,down}.sql` — grants
+  `kubeservice_viewer` TO `kubeservice_app` WITH SET TRUE,
+  INHERIT FALSE so the backend can downgrade per request.
 - `tests/tenant_isolation.sql` — integration test proving provider
   isolation, customer scoping, blocked cross-tenant inserts, and
   append-only audit rows. Runs in one transaction, rolled back.
@@ -33,8 +36,11 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/000001_initial_schema.u
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/000002_audit_actor_fk.up.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/000003_customers_with_check.up.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/000004_viewer_role.up.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/000005_viewer_membership.up.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/000006_audit_trigger_id.up.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/000007_audit_visibility.up.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/tenant_isolation.sql
-# rollback: psql "$DATABASE_URL" -f db/migrations/000001_initial_schema.down.sql
+# rollback: apply the .down.sql files in reverse order (000007 -> 000001)
 ```
 
 CI runs the same migration + test against a PostgreSQL 16 service
@@ -53,7 +59,9 @@ rollback-and-reapply pass.
   `customer_viewer` sessions instead run as `kubeservice_viewer`
   (SELECT-only grants, migration 000004) — KUB-9 middleware will
   `SET LOCAL ROLE` by token role claim, so read-only is enforced by
-  database privileges, not only frontend/API checks.
+  database privileges, not only frontend/API checks. Role switching
+  is enabled by membership `GRANT ... WITH SET TRUE, INHERIT FALSE`
+  (migration 000005) and proven by a non-superuser session test.
 - Composite foreign keys `(customer_id, provider_id)` make
   cross-provider linkage impossible even for privileged writers.
 - `audit_log` is append-only: the app role has no UPDATE/DELETE
@@ -63,6 +71,9 @@ rollback-and-reapply pass.
   `actor_email` remains as the historical write-time snapshot. The
   append-only trigger carves out exactly this system update (only
   `actor_user_id -> NULL`, all other columns unchanged).
+- Audit visibility: customer-scoped sessions see only their own
+  customer's rows; provider-wide (`customer_id IS NULL`) audit rows
+  are provider-session only (migration 000007).
 
 ## Not in this slice
 
