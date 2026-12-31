@@ -34,11 +34,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Set up Go (latest 1.26 patch)
+        if: hashFiles('go.mod') != ''
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
       - name: Run govulncheck if a Go module exists
         run: |
           if [ -f go.mod ]; then
             go install golang.org/x/vuln/cmd/govulncheck@latest
-            govulncheck ./...
+            "$(go env GOPATH)/bin/govulncheck" ./...
           else
             echo "SKIP: no go.mod yet (backend foundation issue will activate this job)."
           fi
@@ -55,3 +60,25 @@ jobs:
           else
             echo "SKIP: no app/package.json yet (frontend foundation issue will activate this job)."
           fi
+
+  docker-build:
+    name: Docker build (api + collector)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API image
+        run: docker build -f services/api/Dockerfile -t kubeservice-api:ci .
+      - name: Build collector image
+        run: docker build -f services/collector/Dockerfile -t kubeservice-collector:ci .
+
+  helm:
+    name: Helm lint + template (collector chart)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+      - name: Lint chart
+        run: helm lint deploy/helm/kubeservice-collector
+      - name: Render chart (template validation, no cluster)
+        run: helm template test deploy/helm/kubeservice-collector
