@@ -24,10 +24,12 @@ type Baseline struct {
 }
 
 type DeploymentBaseline struct {
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
-	Replicas  int32  `json:"replicas"`
-	Severity  string `json:"severity,omitempty"`
+	Namespace      string                    `json:"namespace"`
+	Name           string                    `json:"name"`
+	Replicas       int32                     `json:"replicas"`
+	Containers     []contract.ContainerImage `json:"containers"`
+	InitContainers []contract.ContainerImage `json:"init_containers"`
+	Severity       string                    `json:"severity,omitempty"`
 }
 
 type Finding struct {
@@ -49,12 +51,33 @@ func NormalizeBaseline(baseline Baseline) (Baseline, error) {
 	normalized := Baseline{Deployments: append([]DeploymentBaseline(nil), baseline.Deployments...)}
 	for i := range normalized.Deployments {
 		item := &normalized.Deployments[i]
+		if item.Containers != nil {
+			item.Containers = append([]contract.ContainerImage{}, item.Containers...)
+		}
+		if item.InitContainers != nil {
+			item.InitContainers = append([]contract.ContainerImage{}, item.InitContainers...)
+		}
 		if !validNamespace(item.Namespace) || !validDeploymentName(item.Name) ||
 			item.Replicas < 0 || (item.Severity != "" && !severities[item.Severity]) {
 			return Baseline{}, errors.New("invalid deployment baseline")
 		}
 		if item.Severity == "" {
 			item.Severity = "warning"
+		}
+		if contract.ValidateContainerImages(item.Containers) != nil ||
+			contract.ValidateContainerImages(item.InitContainers) != nil ||
+			len(item.Containers)+len(item.InitContainers) > contract.MaxContainersPerDeployment {
+			return Baseline{}, errors.New("invalid deployment container images")
+		}
+		if item.Containers != nil {
+			sort.Slice(item.Containers, func(i, j int) bool {
+				return item.Containers[i].Name < item.Containers[j].Name
+			})
+		}
+		if item.InitContainers != nil {
+			sort.Slice(item.InitContainers, func(i, j int) bool {
+				return item.InitContainers[i].Name < item.InitContainers[j].Name
+			})
 		}
 	}
 	sort.Slice(normalized.Deployments, func(i, j int) bool {
@@ -113,6 +136,12 @@ func Analyze(baseline Baseline, snapshot contract.Snapshot, revision int64) ([]F
 				map[string]int32{"replicas": actual.Desired},
 			))
 		}
+		findings = append(findings,
+			compareContainerImages(resource, "container", expected, expected.Containers, actual.Containers, revision)...,
+		)
+		findings = append(findings,
+			compareContainerImages(resource, "init-container", expected, expected.InitContainers, actual.InitContainers, revision)...,
+		)
 	}
 
 	for _, actual := range snapshot.Deployments {
@@ -131,6 +160,56 @@ func Analyze(baseline Baseline, snapshot contract.Snapshot, revision int64) ([]F
 
 	sort.Slice(findings, func(i, j int) bool { return findings[i].Key < findings[j].Key })
 	return findings, nil
+}
+
+func compareContainerImages(
+	resource, containerType string,
+	deployment DeploymentBaseline,
+	expected, observed []contract.ContainerImage,
+	revision int64,
+) []Finding {
+	if expected == nil {
+		return nil
+	}
+	expectedByName := make(map[string]string, len(expected))
+	observedByName := make(map[string]string, len(observed))
+	for _, image := range expected {
+		expectedByName[image.Name] = image.Image
+	}
+	for _, image := range observed {
+		observedByName[image.Name] = image.Image
+	}
+
+	names := make([]string, 0, len(expectedByName)+len(observedByName))
+	for name := range expectedByName {
+		names = append(names, name)
+	}
+	for name := range observedByName {
+		if _, exists := expectedByName[name]; !exists {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+
+	findings := make([]Finding, 0)
+	for _, name := range names {
+		expectedImage, expectedExists := expectedByName[name]
+		observedImage, observedExists := observedByName[name]
+		if expectedExists && observedExists && expectedImage == observedImage {
+			continue
+		}
+		key := resource + "/" + containerType + "/" + name
+		message := fmt.Sprintf(
+			"Deployment %s/%s %s %q image differs from the configuration baseline.",
+			deployment.Namespace, deployment.Name, containerType, name,
+		)
+		findings = append(findings, newFinding(
+			key+"/image", deployment, revision, message,
+			map[string]any{"exists": expectedExists, "image": expectedImage},
+			map[string]any{"exists": observedExists, "image": observedImage},
+		))
+	}
+	return findings
 }
 
 func newFinding(key string, baseline DeploymentBaseline, revision int64, message string, expected, observed any) Finding {

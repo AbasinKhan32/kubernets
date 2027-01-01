@@ -36,7 +36,7 @@ PostgreSQL schema for KubeService Report. Entities follow the Notion
   idempotency metadata, cluster-scoped credentials and secret digests,
   forced RLS, and the narrowly privileged collector-auth verifier role.
 - `migrations/000011_configuration_drift.{up,down}.sql` — immutable,
-  tenant-scoped Deployment replica baselines, drift finding lifecycle
+  tenant-scoped Deployment configuration baselines, drift finding lifecycle
   metadata/evidence, and deterministic snapshot ingestion ordering.
 - `tests/tenant_isolation.sql` — integration test proving provider
   isolation, customer scoping, blocked cross-tenant inserts, and
@@ -108,22 +108,24 @@ commit only after the existing context tripwire.
 Provider administrators can append a new immutable baseline revision for a
 cluster with `POST /api/v1/clusters/{id}/drift-baselines`. Tenant and creator
 identity are read from the verified claims and database membership; request
-bodies cannot select provider, customer, cluster, or owner. The current
-supported baseline surface is intentionally limited to Kubernetes
-Deployments' `spec.replicas`, identified by namespace/name, with
-`info`/`warning`/`critical` severity. Unknown fields are rejected, and
-collector ingestion evaluates only the latest snapshot against the newest
-baseline that existed when that snapshot was collected.
+bodies cannot select provider, customer, cluster, or owner. The current supported baseline surface is intentionally limited to
+Deployments' requested replicas and regular/init-container names and image
+references, identified by namespace/name, with `info`/`warning`/`critical`
+severity. Unknown fields are rejected, and collector ingestion evaluates only
+the latest snapshot against the newest baseline that existed when that
+snapshot was collected. Legacy baselines with absent image arrays remain
+replica-only; an explicitly empty array means the baseline expects no
+containers of that class.
 
-The collector already reads Deployment replica counts. Evaluation records
-missing, unexpected, and mismatched Deployments with expected/observed
-evidence. Repeated findings update their last-seen time; matching snapshots
-resolve findings, and a later regression reopens the same finding and
-increments its reopen count. Baseline rows are append-only for the runtime
-role and forced through tenant RLS. The collector still performs only
-read/list operations and never reads Kubernetes Secret objects. When two
-snapshots have the same collection timestamp, a server-assigned ingestion
-sequence provides deterministic latest-snapshot ordering.
+Evaluation records missing/unexpected Deployments and replica/image changes
+with expected/observed evidence. Repeated findings update their last-seen
+time; matching snapshots resolve findings, and a later regression reopens
+the same finding and increments its reopen count. Baseline rows are
+append-only for the runtime role and forced through tenant RLS. The collector
+still performs only read/list operations and never reads Kubernetes Secret
+objects or Secret references/values. When two snapshots have the same
+collection timestamp, a server-assigned ingestion sequence provides
+deterministic latest-snapshot ordering.
 
 ## Tenant isolation model
 

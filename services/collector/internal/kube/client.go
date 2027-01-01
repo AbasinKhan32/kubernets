@@ -236,6 +236,12 @@ func (c *Client) Collect(ctx context.Context, collectorVersion string) (Snapshot
 				} `json:"metadata"`
 				Spec struct {
 					Replicas *int32 `json:"replicas"`
+					Template struct {
+						Spec struct {
+							Containers     []contract.ContainerImage `json:"containers"`
+							InitContainers []contract.ContainerImage `json:"initContainers"`
+						} `json:"spec"`
+					} `json:"template"`
 				} `json:"spec"`
 				Status struct {
 					ReadyReplicas     int32 `json:"readyReplicas"`
@@ -256,12 +262,14 @@ func (c *Client) Collect(ctx context.Context, collectorVersion string) (Snapshot
 				desired = *item.Spec.Replicas
 			}
 			snapshot.Deployments = append(snapshot.Deployments, Deployment{
-				Namespace: name,
-				Name:      item.Metadata.Name,
-				Desired:   desired,
-				Ready:     item.Status.ReadyReplicas,
-				Available: item.Status.AvailableReplicas,
-				Updated:   item.Status.UpdatedReplicas,
+				Namespace:      name,
+				Name:           item.Metadata.Name,
+				Desired:        desired,
+				Ready:          item.Status.ReadyReplicas,
+				Available:      item.Status.AvailableReplicas,
+				Updated:        item.Status.UpdatedReplicas,
+				Containers:     item.Spec.Template.Spec.Containers,
+				InitContainers: item.Spec.Template.Spec.InitContainers,
 			})
 		}
 

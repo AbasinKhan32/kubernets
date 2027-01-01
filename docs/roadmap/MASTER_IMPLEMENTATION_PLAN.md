@@ -17,8 +17,9 @@ each Kubernetes API request. The PR #44 workflow and post-merge main workflow
 both passed all nine jobs. The product has not been verified against a live
 Kubernetes cluster and does **not** contain a production user login or complete
 product modules. Phase 5 has an active implementation branch based on the
-merged main; its initial supported surface is Deployment replica configuration
-only, and it remains in progress pending broader scope, review, CI, and merge.
+merged main; its supported configuration surface is Deployment requested
+replicas and regular/init-container image references. It remains in progress
+pending final review, CI, and merge.
 Production readiness is **BLOCKED** by the unselected identity-provider
 decision, pending live-cluster verification, unfinished later-module behavior,
 and unconfigured production infrastructure.
@@ -173,41 +174,48 @@ branch-protection settings were changed.
 - **Status:** IN PROGRESS on `phase-5/configuration-drift` (not merged).
 - **Objective:** compare a defined desired baseline to live supported
   resources and track actionable drift.
-- **Implemented on the branch:** immutable tenant-owned baseline revisions
-  for Deployment `spec.replicas`; provider-admin create/read API; canonical
-  namespace/name normalization; comparison of collected Deployment replica
-  counts; missing, unexpected, and mismatch findings with severity and
-  expected/observed evidence; resolution and reopening; collection-transaction
-  integration; tenant RLS; database enforcement that a baseline's cluster
-  and customer belong together; dashboard baseline seeding and evidence display.
-- **Scope limitation:** only Deployment desired replicas are supported.
-  Images, labels, environment, volumes, other resource kinds, and remediation
-  linkage are not implemented. This is a working bounded slice, not a complete
-  general configuration-drift module.
+- **Implemented on the branch:** immutable tenant-owned Deployment baseline
+  revisions; provider-admin create/read API; canonical namespace/name and
+  container validation; comparison of requested replicas plus regular and
+  init-container names/image references; missing/unexpected Deployments and
+  missing/unexpected/modified container image findings; severity and
+  expected/observed evidence; resolution, reopening, last-seen and reopen
+  tracking; latest-snapshot-only transactional evaluation; tenant RLS and
+  cluster/customer consistency; dashboard baseline seeding and evidence.
+- **Supported surface:** Kubernetes Deployment requested replicas and pod
+  template regular/init-container names and image references only. Legacy
+  baselines with absent image arrays remain replica-only; explicit empty arrays
+  mean no containers of that type are expected. This bounded surface does not
+  compare labels, environment values, volumes, Secret data/references, or
+  other Kubernetes resource kinds, and does not perform remediation.
 - **Files:** migration `000011`, `services/api/internal/drift/`, collector
-  ingestion integration, provider-admin API routing, dashboard/BFF, tests,
-  local migration tracking, CI migration sequence, and documentation.
-- **Local evidence:** deterministic Go unit tests, Go race suite, Go vet,
-  Go vulnerability scan, PostgreSQL 16 migrations 000001–000011 applied,
-  migration 000011 rollback/reapply and tenant-isolation tests,
-  PostgreSQL integration tests for baseline authorization/versioning,
-  ingestion comparison, evidence, tenant isolation, resolution/reopening and
-  stale-snapshot and equal-timestamp ordering, plus frontend typecheck/build/
-  OIDC-BFF tests, npm audit, structure check, and API/collector Docker builds
-  passed. Independent diff review found two correctness issues; both are
-  fixed and the reviewer confirmed no remaining concrete concerns. The full
-  migration-chain rollback passed in CI. Draft PR #48 is open against upstream
-  `main`; latest CI run 53165564830 passed all nine jobs. The PR is unmerged and
-  Phase 5 remains in progress.
-- **Missing for full acceptance:** expand the reviewed supported configuration
-  surface and complete security/sensitive-field coverage; obtain passing CI,
-  review/merge, and preserve the separate Phase 4 live verification blocker.
-- **Required tests:** deterministic fixtures, drift lifecycle, tenant isolation,
-  supported-kind and sensitive-field exclusions.
+-  ingestion integration, provider-admin API routing, dashboard/BFF, fake
+  Kubernetes API fixtures and deterministic unit/integration tests,
+  documentation.
+- **Local evidence on the current working tree:** `go test ./...`,
+  `go test -race ./...`, and `go vet ./...` passed. PostgreSQL 16 migration
+  apply, complete rollback/reapply, tenant-isolation SQL, and race-enabled
+  Go integration tests for baseline authorization/versioning, comparison,
+  evidence, tenant scope, resolution/reopening, and stale/equal-time ordering
+  passed; integration-tagged `go vet` passed. Frontend typecheck, production
+  build/OIDC-BFF tests, `npm audit` (0 vulnerabilities), Go `govulncheck`
+  (no vulnerabilities), API/collector Docker builds, Helm lint/template,
+  structure check, and `git diff --check` passed. No local Kubernetes cluster
+  was used.
+- **Independent review / GitHub CI:** pending for the expanded diff. PR #48
+  remains open, ready for review, mergeable, and targets upstream `main`.
+  All nine jobs passed on the prior head `e28b649` in run `53165788427`; this
+  does not validate the current working changes and must be rerun after push.
+- **Remaining for acceptance:** independent review, secret scan and passing
+  required CI on the final commit, approval and merge. Phase 4
+  live-cluster verification remains separately NOT VERIFIED.
+- **Required tests:** deterministic fake Kubernetes API fixtures, modified /
+  missing / unexpected resources and images, lifecycle and retry ordering,
+  PostgreSQL tenant isolation, and secret-field exclusions.
 - **Dependencies:** collector persistence and Module 1 resource inventory.
 - **Acceptance:** a complete documented supported surface with reproducible
-  findings, evidence and tenant-safe lifecycle; not met until expanded,
-  reviewed, CI-passing, and merged.
+  findings, evidence and tenant-safe lifecycle; not met until reviewed,
+  CI-passing, and merged.
 
 ### Phase 6 — Module 3: upgrade readiness
 

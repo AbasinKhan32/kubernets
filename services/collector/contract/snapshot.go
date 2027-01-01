@@ -3,25 +3,30 @@ package contract
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
-	SchemaVersion       = 1
-	MaxSnapshotBytes    = 1 << 20
-	MaxNodes            = 500
-	MaxPods             = 4000
-	MaxDeployments      = 2000
-	MaxEvents           = 500
-	MaxCollectorVersion = 64
-	MaxEventMessage     = 2048
+	SchemaVersion              = 1
+	MaxSnapshotBytes           = 1 << 20
+	MaxNodes                   = 500
+	MaxPods                    = 4000
+	MaxDeployments             = 2000
+	MaxContainersPerDeployment = 128
+	MaxEvents                  = 500
+	MaxCollectorVersion        = 64
+	MaxEventMessage            = 2048
+	MaxImageReferenceLength    = 512
 )
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+var containerNamePattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 
 type Snapshot struct {
 	SchemaVersion    int          `json:"schema_version"`
@@ -48,12 +53,19 @@ type Pod struct {
 }
 
 type Deployment struct {
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
-	Desired   int32  `json:"desired"`
-	Ready     int32  `json:"ready"`
-	Available int32  `json:"available"`
-	Updated   int32  `json:"updated"`
+	Namespace      string           `json:"namespace"`
+	Name           string           `json:"name"`
+	Desired        int32            `json:"desired"`
+	Ready          int32            `json:"ready"`
+	Available      int32            `json:"available"`
+	Updated        int32            `json:"updated"`
+	Containers     []ContainerImage `json:"containers,omitempty"`
+	InitContainers []ContainerImage `json:"init_containers,omitempty"`
+}
+
+type ContainerImage struct {
+	Name  string `json:"name"`
+	Image string `json:"image"`
 }
 
 type Event struct {
@@ -101,6 +113,11 @@ func (s Snapshot) Validate() error {
 			deployment.Available < 0 || deployment.Updated < 0 {
 			return errors.New("invalid deployment data")
 		}
+		if len(deployment.Containers)+len(deployment.InitContainers) > MaxContainersPerDeployment ||
+			ValidateContainerImages(deployment.Containers) != nil ||
+			ValidateContainerImages(deployment.InitContainers) != nil {
+			return errors.New("invalid deployment container images")
+		}
 	}
 	for _, event := range s.Events {
 		if !validText(event.Namespace, 253) || !validText(event.Name, 253) ||
@@ -109,7 +126,41 @@ func (s Snapshot) Validate() error {
 			return errors.New("invalid event data")
 		}
 	}
+	if rawSnapshotStringBytes(s) > MaxSnapshotBytes {
+		return errors.New("snapshot size limit exceeded")
+	}
+	encoded, err := json.Marshal(s)
+	if err != nil {
+		return errors.New("invalid snapshot encoding")
+	}
+	if len(encoded) > MaxSnapshotBytes {
+		return errors.New("snapshot size limit exceeded")
+	}
 	return nil
+}
+
+func rawSnapshotStringBytes(snapshot Snapshot) int {
+	total := len(snapshot.CollectionID) + len(snapshot.CollectorVersion)
+	for _, node := range snapshot.Nodes {
+		total += len(node.Name)
+	}
+	for _, pod := range snapshot.Pods {
+		total += len(pod.Namespace) + len(pod.Name) + len(pod.Phase) + len(pod.Reason)
+	}
+	for _, deployment := range snapshot.Deployments {
+		total += len(deployment.Namespace) + len(deployment.Name)
+		for _, container := range deployment.Containers {
+			total += len(container.Name) + len(container.Image)
+		}
+		for _, container := range deployment.InitContainers {
+			total += len(container.Name) + len(container.Image)
+		}
+	}
+	for _, event := range snapshot.Events {
+		total += len(event.Namespace) + len(event.Name) + len(event.Reason) +
+			len(event.Type) + len(event.Message)
+	}
+	return total
 }
 
 func HealthStatus(s Snapshot) string {
@@ -137,6 +188,36 @@ func HealthStatus(s Snapshot) string {
 		}
 	}
 	return "healthy"
+}
+
+func ValidateContainerImages(images []ContainerImage) error {
+	if len(images) > MaxContainersPerDeployment {
+		return errors.New("deployment container count exceeds limit")
+	}
+	seen := make(map[string]struct{}, len(images))
+	for _, image := range images {
+		if len(image.Name) > 63 || !containerNamePattern.MatchString(image.Name) ||
+			!validImageReference(image.Image) {
+			return errors.New("invalid deployment container image")
+		}
+		if _, exists := seen[image.Name]; exists {
+			return errors.New("duplicate deployment container name")
+		}
+		seen[image.Name] = struct{}{}
+	}
+	return nil
+}
+
+func validImageReference(value string) bool {
+	if !validText(value, MaxImageReferenceLength) {
+		return false
+	}
+	for _, char := range value {
+		if unicode.IsSpace(char) || unicode.IsControl(char) {
+			return false
+		}
+	}
+	return true
 }
 
 func validText(value string, maxLength int) bool {

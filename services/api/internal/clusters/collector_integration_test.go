@@ -60,7 +60,7 @@ func TestIntegrationCollectorCredentialsAndIdempotentIngestion(t *testing.T) {
 	viewer := fixture.token(t, "cl-viewer-c1a", clProvider1, clCustomer1a, "customer_viewer")
 	createPath := "/api/v1/clusters/" + clClusterAlpha + "/collector-credentials"
 	baselinePath := "/api/v1/clusters/" + clClusterAlpha + "/drift-baselines"
-	baselineBody := `{"deployments":[{"namespace":"default","name":"api","replicas":3,"severity":"critical"},{"namespace":"default","name":"worker","replicas":1}]}`
+	baselineBody := `{"deployments":[{"namespace":"default","name":"api","replicas":3,"severity":"critical","containers":[{"name":"api","image":"example/api:v1"}]},{"namespace":"default","name":"worker","replicas":1,"containers":[{"name":"worker","image":"example/worker:v1"}]}]}`
 
 	t.Run("baseline revisions are validated, provider-admin controlled, and tenant scoped", func(t *testing.T) {
 		if got := clDoCollectorRequest(t, driftMux, http.MethodPost, baselinePath, operator, baselineBody).Code; got != http.StatusForbidden {
@@ -72,6 +72,14 @@ func TestIntegrationCollectorCredentialsAndIdempotentIngestion(t *testing.T) {
 		unknownField := `{"deployments":[{"namespace":"default","name":"api","replicas":3,"secret":"must-not-be-accepted"}]}`
 		if got := clDoCollectorRequest(t, driftMux, http.MethodPost, baselinePath, admin, unknownField).Code; got != http.StatusBadRequest {
 			t.Fatalf("baseline with unsupported/sensitive field status = %d, want 400", got)
+		}
+		duplicateContainer := `{"deployments":[{"namespace":"default","name":"api","replicas":3,"containers":[{"name":"api","image":"example/api:v1"},{"name":"api","image":"example/api:v2"}]}]}`
+		if got := clDoCollectorRequest(t, driftMux, http.MethodPost, baselinePath, admin, duplicateContainer).Code; got != http.StatusBadRequest {
+			t.Fatalf("baseline with duplicate containers status = %d, want 400", got)
+		}
+		invalidImage := `{"deployments":[{"namespace":"default","name":"api","replicas":3,"containers":[{"name":"api","image":" "}]}]}`
+		if got := clDoCollectorRequest(t, driftMux, http.MethodPost, baselinePath, admin, invalidImage).Code; got != http.StatusBadRequest {
+			t.Fatalf("baseline with invalid image reference status = %d, want 400", got)
 		}
 		created := clDoCollectorRequest(t, driftMux, http.MethodPost, baselinePath, admin, baselineBody)
 		if created.Code != http.StatusCreated {
@@ -155,7 +163,8 @@ func TestIntegrationCollectorCredentialsAndIdempotentIngestion(t *testing.T) {
 
 	snapshot := integrationCollectorSnapshot(t)
 	snapshot.Deployments = []contract.Deployment{
-		{Namespace: "default", Name: "api", Desired: 2},
+		{Namespace: "default", Name: "api", Desired: 2,
+			Containers: []contract.ContainerImage{{Name: "api", Image: "example/api:v2"}}},
 		{Namespace: "default", Name: "extra", Desired: 1},
 	}
 	snapshotBody, err := json.Marshal(snapshot)
@@ -221,17 +230,38 @@ func TestIntegrationCollectorCredentialsAndIdempotentIngestion(t *testing.T) {
 		if err := json.Unmarshal(driftResponse.Body.Bytes(), &driftPayload); err != nil {
 			t.Fatal(err)
 		}
-		if len(driftPayload.Drift) != 3 {
-			t.Fatalf("drift findings = %d, want mismatch, missing, and unexpected", len(driftPayload.Drift))
+		if len(driftPayload.Drift) != 4 {
+			t.Fatalf("drift findings = %d, want replica/image mismatch, missing, and unexpected", len(driftPayload.Drift))
 		}
+		var imageFinding bool
 		for _, finding := range driftPayload.Drift {
 			if finding.Status != "open" || !json.Valid(finding.Expected) || !json.Valid(finding.Observed) {
 				t.Errorf("finding lacks open status/evidence: %+v", finding)
 			}
+			if finding.Key == "Deployment/default/api/container/api/image" {
+				imageFinding = true
+			}
+		}
+		if !imageFinding {
+			t.Fatal("collector image change did not create an image drift finding")
 		}
 		if got := clDoCollectorRequest(t, healthMux, http.MethodGet,
 			"/api/v1/clusters/"+clClusterBeta+"/health", viewer, "").Code; got != http.StatusNotFound {
 			t.Fatalf("viewer cross-customer health status = %d, want 404", got)
+		}
+		crossTenantDrift := clDoCollectorRequest(t, driftMux, http.MethodGet,
+			"/api/v1/clusters/"+clClusterBeta+"/drift", viewer, "")
+		if crossTenantDrift.Code != http.StatusOK {
+			t.Fatalf("viewer cross-customer drift status = %d, want 200 with no rows", crossTenantDrift.Code)
+		}
+		var hiddenDrift struct {
+			Drift []json.RawMessage `json:"drift"`
+		}
+		if err := json.Unmarshal(crossTenantDrift.Body.Bytes(), &hiddenDrift); err != nil {
+			t.Fatal(err)
+		}
+		if len(hiddenDrift.Drift) != 0 {
+			t.Fatalf("viewer saw %d cross-customer drift findings", len(hiddenDrift.Drift))
 		}
 		retry := request(issue.Credential, string(snapshotBody))
 		if retry.Code != http.StatusNoContent {
@@ -267,8 +297,10 @@ func TestIntegrationCollectorCredentialsAndIdempotentIngestion(t *testing.T) {
 		}
 		matchingSnapshot.CollectedAt = time.Now().UTC().Add(2 * time.Second)
 		matchingSnapshot.Deployments = []contract.Deployment{
-			{Namespace: "default", Name: "api", Desired: 3},
-			{Namespace: "default", Name: "worker", Desired: 1},
+			{Namespace: "default", Name: "api", Desired: 3,
+				Containers: []contract.ContainerImage{{Name: "api", Image: "example/api:v1"}}},
+			{Namespace: "default", Name: "worker", Desired: 1,
+				Containers: []contract.ContainerImage{{Name: "worker", Image: "example/worker:v1"}}},
 		}
 		matchingBody, err := json.Marshal(matchingSnapshot)
 		if err != nil {
@@ -289,6 +321,7 @@ func TestIntegrationCollectorCredentialsAndIdempotentIngestion(t *testing.T) {
 		}
 		reopenedSnapshot.CollectedAt = time.Now().UTC().Add(3 * time.Second)
 		reopenedSnapshot.Deployments[0].Desired = 2
+		reopenedSnapshot.Deployments[0].Containers[0].Image = "example/api:v2"
 		reopenedBody, err := json.Marshal(reopenedSnapshot)
 		if err != nil {
 			t.Fatal(err)
@@ -303,6 +336,36 @@ func TestIntegrationCollectorCredentialsAndIdempotentIngestion(t *testing.T) {
 			 WHERE cluster_id = $1 AND finding_key = 'Deployment/default/api/replicas'`,
 			clClusterAlpha).Scan(&reopenedStatus, &reopenCount); err != nil || reopenedStatus != "open" || reopenCount != 1 {
 			t.Fatalf("reopened finding = status %q reopen_count %d err=%v; want open/1", reopenedStatus, reopenCount, err)
+		}
+		if err := super.QueryRow(`
+			SELECT status, reopen_count FROM configuration_drift
+			 WHERE cluster_id = $1 AND finding_key = 'Deployment/default/api/container/api/image'`,
+			clClusterAlpha).Scan(&reopenedStatus, &reopenCount); err != nil || reopenedStatus != "open" || reopenCount != 1 {
+			t.Fatalf("reopened image finding = status %q reopen_count %d err=%v; want open/1", reopenedStatus, reopenCount, err)
+		}
+
+		repeatedSnapshot := reopenedSnapshot
+		repeatedSnapshot.CollectionID, err = contract.NewCollectionID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		repeatedSnapshot.CollectedAt = reopenedSnapshot.CollectedAt.Add(time.Second)
+		repeatedBody, err := json.Marshal(repeatedSnapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := request(issue.Credential, string(repeatedBody)).Code; got != http.StatusCreated {
+			t.Fatalf("repeated drift snapshot ingest status = %d", got)
+		}
+		var updatedLastSeen bool
+		err = super.QueryRow(`
+			SELECT status, reopen_count, last_seen_at > detected_at
+			  FROM configuration_drift
+			 WHERE cluster_id = $1 AND finding_key = 'Deployment/default/api/container/api/image'`,
+			clClusterAlpha).Scan(&reopenedStatus, &reopenCount, &updatedLastSeen)
+		if err != nil || reopenedStatus != "open" || reopenCount != 1 || !updatedLastSeen {
+			t.Fatalf("repeated image finding = status %q reopen_count %d updated_last_seen %t err=%v",
+				reopenedStatus, reopenCount, updatedLastSeen, err)
 		}
 
 		outOfOrderSnapshot := matchingSnapshot
@@ -326,7 +389,7 @@ func TestIntegrationCollectorCredentialsAndIdempotentIngestion(t *testing.T) {
 		}
 
 		equalTimestampSnapshot := matchingSnapshot
-		equalTimestampSnapshot.CollectedAt = time.Now().UTC().Add(4 * time.Second)
+		equalTimestampSnapshot.CollectedAt = repeatedSnapshot.CollectedAt.Add(time.Second)
 		equalTimestampSnapshot.CollectionID = "ffffffff-ffff-4fff-8fff-ffffffffffff"
 		equalTimestampSnapshot.Deployments[0].Desired = 3
 		equalTimestampSnapshotBody, err := json.Marshal(equalTimestampSnapshot)

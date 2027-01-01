@@ -14,11 +14,12 @@ and no collection of Secret contents by default.
 > verification is still pending, so Phase 4 is **not complete**. The
 > production identity provider remains unselected. Phase 5 is under
 > implementation in `phase-5/configuration-drift`: versioned tenant-scoped
-> Deployment replica baselines, real comparison against collector snapshots,
-> and finding lifecycle/evidence are in scope; this limited evaluator is not
-> general configuration-drift coverage and is not complete until accepted
-> and merged. Upgrade/security analysis and reporting/remediation workflows
-> remain unimplemented. See
+> Deployment baselines compare requested replicas and regular/init-container
+> image references from real collector snapshots, with deterministic evidence
+> and finding lifecycle. This deliberately supported surface does not include
+> other Kubernetes resource kinds, and Phase 5 is not complete until its
+> acceptance criteria pass and the work is merged. Upgrade/security analysis
+> and reporting/remediation workflows remain unimplemented. See
 > `docs/roadmap/MASTER_IMPLEMENTATION_PLAN.md`.
 
 ## Modules (all mandatory)

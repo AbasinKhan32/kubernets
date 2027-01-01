@@ -52,7 +52,13 @@ func TestCollectUsesOnlyReadOnlyEndpoints(t *testing.T) {
 		if r.URL.Path == "/apis/apps/v1/namespaces/default/deployments" {
 			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{
 				map[string]any{"metadata": map[string]any{"name": "deployment-1"},
-					"spec":   map[string]any{"replicas": 2},
+					"spec": map[string]any{
+						"replicas": 2,
+						"template": map[string]any{"spec": map[string]any{
+							"containers":     []any{map[string]any{"name": "api", "image": "example/api:v1"}},
+							"initContainers": []any{map[string]any{"name": "migrate", "image": "example/migrate:v1"}},
+						}},
+					},
 					"status": map[string]any{"readyReplicas": 1, "availableReplicas": 1, "updatedReplicas": 2}},
 			}})
 			return
@@ -83,6 +89,10 @@ func TestCollectUsesOnlyReadOnlyEndpoints(t *testing.T) {
 	if len(snapshot.Nodes) != 1 || !snapshot.Nodes[0].Ready ||
 		len(snapshot.Pods) != 1 || !snapshot.Pods[0].Ready ||
 		len(snapshot.Deployments) != 1 || snapshot.Deployments[0].Desired != 2 ||
+		len(snapshot.Deployments[0].Containers) != 1 ||
+		snapshot.Deployments[0].Containers[0] != (contract.ContainerImage{Name: "api", Image: "example/api:v1"}) ||
+		len(snapshot.Deployments[0].InitContainers) != 1 ||
+		snapshot.Deployments[0].InitContainers[0] != (contract.ContainerImage{Name: "migrate", Image: "example/migrate:v1"}) ||
 		len(snapshot.Events) != 1 || contract.HealthStatus(snapshot) != "degraded" {
 		t.Fatalf("collected health evidence = %+v", snapshot)
 	}

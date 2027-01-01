@@ -35,19 +35,25 @@ The eight required-check names remain documented from the earlier
 owner-verified KUB-46 record; no branch-protection settings were changed.
 
 **Current Phase 5 work:** branch `phase-5/configuration-drift` is based on
-the verified upstream `main` above. The implementation adds versioned
-tenant-scoped Deployment replica baselines, snapshot comparison, finding
-evidence/lifecycle, and dashboard visibility. This is intentionally limited
-to `Deployment.spec.replicas`; broader configuration fields and resource
-kinds are not implemented, so Phase 5 and the product module are not marked
-complete. Automated tests use deterministic snapshots and PostgreSQL; no
-Kubernetes context or cluster was used. Independent diff review found and
-verified fixes for equal-timestamp snapshot ordering and cluster/customer
-baseline consistency. Draft PR #48 is open against upstream `main` from
-`AbasinKhan32:phase-5/configuration-drift`; implementation commit `c166b670`
-and status commit `70f5b80` are on the branch. All nine jobs in latest CI run
-`53165564830` passed. The PR remains unmerged and Phase 5 remains in progress
-because the supported configuration surface is deliberately bounded.
+the verified upstream `main` above. PR #48's existing implementation adds
+immutable tenant-scoped Deployment baselines, snapshot comparison, finding
+evidence/lifecycle, and dashboard visibility. The Phase 5 continuation expands
+the supported Deployment configuration to requested replicas plus regular
+and init-container names/image references, collected through the existing
+read-only Kubernetes API client. Other resource kinds and fields remain
+unsupported; no Secret objects, Secret references, or environment values are
+collected. Baselines without image arrays remain replica-only for compatibility.
+The branch remains in progress; the expanded work must pass local validation,
+independent review, and all required CI checks before it can be considered for
+merge. PR #48 is open, ready for review, mergeable, and targets upstream `main`.
+All nine jobs passed on the prior PR head `e28b649` in run `53165788427`;
+those results do not cover the current uncommitted changes. Phase 5 is not
+complete. Current local evidence includes Go unit/race/vet tests, PostgreSQL
+16 migrations with full rollback/reapply and tenant-isolation/integration
+tests, frontend typecheck/build/OIDC-BFF tests, npm audit, govulncheck,
+API/collector Docker builds, Helm lint/template, structure check, and diff
+whitespace validation. Independent review and new PR CI are still pending.
+No Kubernetes context or cluster was used.
 
 **Repository and engineering foundation: COMPLETE** (KUB-5 scaffold → KUB-6 CI/protection → KUB-7 Docker/Helm → KUB-8 tenant schema → KUB-37/KUB-38/KUB-39 security corrections).
 **Authentication and multi-tenancy foundations: COMPLETE** (KUB-41 JWT/JWKS → KUB-40 middleware → KUB-43 tenant context → KUB-44 connection identity → KUB-42 RBAC → KUB-45 evaluation → KUB-47 hardening; branch protection completed under KUB-46). **KUB-9 (parent epic) is PARKED** in Linear (Todo, unstarted, unassigned; sub-issues proceed as separately approved phases). **Phase 1 (KUB-49): COMPLETE** — server PostgreSQL pool from `DATABASE_URL` (fail-closed 503 degradation, no privileged fallback) + first tenant-scoped read-only route `GET /api/v1/clusters` (`reports.read` + `tenanttx.WithTxReadOnly`, one fixed static SELECT with no bind parameters or request-controlled interpolation, real PostgreSQL 16 integration tests in the required CI job).
@@ -157,17 +163,21 @@ Current Phase 5 branch:
   provider-admin authorization and creator identity are enforced through
   verified claims, membership checks, and RLS.
 - The ingestion transaction evaluates only the newest non-stale snapshot.
-  Findings cover missing, untracked, and replica-count-mismatched Deployments,
-  with expected/observed evidence and deterministic resolve/reopen behavior.
+  Findings cover missing/unexpected Deployments and replica/image differences
+  for regular and init containers, with expected/observed evidence and
+  deterministic resolve/reopen behavior.
 - The frontend can seed a baseline from the latest actual collector snapshot.
-  This is a working bounded slice, not general configuration-drift coverage.
-  PR/CI and merge state are pending.
+  Image arrays absent from legacy baselines are not compared. This is a
+  documented bounded configuration surface, not general drift coverage. The
+  expanded change set has passed local automated validation; independent
+  review, PR CI, and merge remain pending.
 
 Not built / still blocked:
 - Production identity provider configuration, user/role provisioning,
   account lifecycle, and end-to-end sign-in (ADR-0001 decision pending).
 - Real disposable-cluster verification for Phase 4 (authorization pending).
-- Broader configuration drift across fields/resources; upgrade readiness and
+- Configuration drift beyond Deployment replicas and container image
+  references; upgrade readiness and
   security/reliability detection; Module 5 report generation and remediation.
 - KUB-10 audit wiring, production observability/backup/restore, and deployment.
 - Production deployment remains unstarted and requires explicit approval.

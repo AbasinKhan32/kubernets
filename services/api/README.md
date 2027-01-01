@@ -55,9 +55,11 @@ tenant-scoped read-only cluster listing).
   latest baseline revision, or `{"baseline":null}` when none exists.
 - `POST /api/v1/clusters/{id}/drift-baselines` — provider-admin only.
   Appends an immutable baseline revision. The only supported configuration
-  field is Deployment `spec.replicas`; the API rejects unknown fields,
-  duplicate resources, invalid Kubernetes names, and unsupported severity.
-  Tenant and owner identity come from verified claims and database membership.
+  resource is Deployment; supported fields are requested replicas and the
+  names/image references of regular and init containers. The API rejects
+  unknown fields, duplicate resources/containers, invalid names or image
+  references, and unsupported severity. Tenant and owner identity come from
+  verified claims and database membership.
 - `POST /api/v1/collector/snapshots` — collector machine-auth route,
   separate from human OIDC. Accepts only a dedicated `ksc_...` bearer
   credential and a bounded schema-versioned JSON snapshot. All tenant and
@@ -75,10 +77,11 @@ snapshot insert. The application connection remains the restricted
 
 ## Configuration drift (Phase 5 implementation)
 
-The initial drift evaluator compares Deployment namespace/name and requested
-replica counts from collector snapshots against append-only, cluster-owned
-baseline revisions. It reports missing, unexpected, and replica-count
-mismatches with expected/observed evidence. A subsequent matching snapshot
+The evaluator compares Deployment namespace/name, requested replica counts,
+and regular/init-container image references from collector snapshots against
+append-only, cluster-owned baseline revisions. It reports missing and
+unexpected Deployments plus replica and container-image changes with
+deterministic expected/observed evidence. A subsequent matching snapshot
 resolves open findings; a later regression reopens the stable finding and
 increments its reopen count. Collection and evaluation are committed in the
 same tenant-scoped transaction; repeated snapshot deliveries do not evaluate
@@ -91,17 +94,26 @@ Provider administrators can create a baseline with JSON shaped as:
 ```json
 {
   "deployments": [
-    {"namespace": "production", "name": "api", "replicas": 3, "severity": "critical"}
+    {
+      "namespace": "production",
+      "name": "api",
+      "replicas": 3,
+      "containers": [{"name": "api", "image": "example/api:v1"}],
+      "init_containers": [{"name": "migrate", "image": "example/migrate:v1"}],
+      "severity": "critical"
+    }
   ]
 }
 ```
 
 Only the documented allowlisted fields are accepted. This is a deliberately
-limited first implementation, not general Kubernetes configuration drift:
-images, labels, environment variables, volumes, Secrets, and other resource
-kinds are neither collected nor compared. The dashboard can append a new
-revision from the latest collector snapshot. The feature remains subject to
-Phase 5 acceptance and PR review.
+bounded surface, not general Kubernetes configuration drift: labels,
+environment values, volumes, Secret data/references, and other resource kinds
+are neither collected nor compared. Legacy snapshots/baselines without image
+arrays continue to compare replica counts only; a newly seeded baseline from
+a collector snapshot tracks the image arrays it actually contains. The
+dashboard can append a new revision from the latest collector snapshot. The
+feature remains subject to Phase 5 acceptance and PR review.
 
 ## Authentication (KUB-41 verification + KUB-40 middleware)
 

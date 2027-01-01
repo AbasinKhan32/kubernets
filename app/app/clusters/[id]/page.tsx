@@ -18,21 +18,49 @@ type Health = {
 
 type ModuleItem = Record<string, unknown>;
 
+type ContainerImage = { name: string; image: string };
+
 type DriftBaseline = {
   id: string;
   revision: number;
   created_at: string;
-  deployments: { namespace: string; name: string; replicas: number; severity: string }[];
+  deployments: {
+    namespace: string;
+    name: string;
+    replicas: number;
+    containers: ContainerImage[] | null;
+    init_containers: ContainerImage[] | null;
+    severity: string;
+  }[];
 };
 
-function isSnapshotDeployment(value: unknown): value is { namespace: string; name: string; desired: number } {
+type SnapshotDeployment = {
+  namespace: string;
+  name: string;
+  desired: number;
+  containers?: ContainerImage[];
+  init_containers?: ContainerImage[];
+};
+
+function isContainerImages(value: unknown): value is ContainerImage[] {
+  return Array.isArray(value) && value.every((image) =>
+    typeof image === "object" &&
+    image !== null &&
+    typeof (image as Record<string, unknown>).name === "string" &&
+    typeof (image as Record<string, unknown>).image === "string"
+  );
+}
+
+function isSnapshotDeployment(value: unknown): value is SnapshotDeployment {
   if (typeof value !== "object" || value === null) return false;
   const item = value as Record<string, unknown>;
   return typeof item.namespace === "string" &&
     typeof item.name === "string" &&
     typeof item.desired === "number" &&
     Number.isInteger(item.desired) &&
-    item.desired >= 0;
+    item.desired >= 0 &&
+    (item.containers === undefined || isContainerImages(item.containers)) &&
+    (item.init_containers === undefined || isContainerImages(item.init_containers));
 }
 
 export default function ClusterHealthPage({ params }: { params: Promise<{ id: string }> }) {
@@ -108,10 +136,12 @@ export default function ClusterHealthPage({ params }: { params: Promise<{ id: st
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          deployments: observed.map(({ namespace, name, desired }) => ({
+          deployments: observed.map(({ namespace, name, desired, containers, init_containers }) => ({
             namespace,
             name,
             replicas: desired,
+            ...(containers === undefined ? {} : { containers }),
+            ...(init_containers === undefined ? {} : { init_containers }),
           })),
         }),
       });
@@ -172,12 +202,28 @@ export default function ClusterHealthPage({ params }: { params: Promise<{ id: st
               {baseline ? (
                 <>
                   <p className="muted">
-                    Baseline revision {baseline.revision} · {baseline.deployments.length} Deployment replica targets
+                    Baseline revision {baseline.revision} · {baseline.deployments.length} Deployment targets
                   </p>
                   <ul>
                     {baseline.deployments.map((deployment) => (
                       <li key={`${deployment.namespace}/${deployment.name}`}>
                         {deployment.namespace}/{deployment.name}: {deployment.replicas} replicas
+                        {deployment.containers ? ` · ${deployment.containers.length} containers` : ""}
+                        {deployment.init_containers ? ` · ${deployment.init_containers.length} init containers` : ""}
+                        {deployment.containers?.length ? (
+                          <ul>
+                            {deployment.containers.map((container) => (
+                              <li key={`container/${container.name}`}>{container.name}: {container.image}</li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        {deployment.init_containers?.length ? (
+                          <ul>
+                            {deployment.init_containers.map((container) => (
+                              <li key={`init-container/${container.name}`}>{container.name} (init): {container.image}</li>
+                            ))}
+                          </ul>
+                        ) : null}
                       </li>
                     ))}
                   </ul>

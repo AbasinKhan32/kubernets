@@ -5,8 +5,12 @@ namespaces, pods, deployments, and events. It never requests Secret objects
 or performs Kubernetes writes. It creates a bounded versioned health
 snapshot and sends it to the KubeService ingestion endpoint.
 Deployment entries include the requested replica count (`spec.replicas`) used
-by the initial configuration-drift evaluator. No other Deployment template
-configuration is collected for drift comparison.
+by the configuration-drift evaluator. The collector also records regular and
+init-container names and image references from each Deployment pod template.
+It does not collect labels, environment values, volume contents, Secret
+references, or other Deployment template fields. Container image references
+are configuration metadata, not image pulls; the collector never reads image
+credentials or pulls images.
 
 ## Runtime configuration
 
