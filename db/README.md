@@ -32,6 +32,9 @@ PostgreSQL schema for KubeService Report. Entities follow the Notion
 - `migrations/000009_module_data.{up,down}.sql` — tenant-scoped tables
   and RLS policies for health snapshots, drift, upgrade readiness,
   security findings, and remediation items.
+- `migrations/000010_collector_persistence.{up,down}.sql` — snapshot
+  idempotency metadata, cluster-scoped credentials and secret digests,
+  forced RLS, and the narrowly privileged collector-auth verifier role.
 - `tests/tenant_isolation.sql` — integration test proving provider
   isolation, customer scoping, blocked cross-tenant inserts, and
   append-only audit rows. Runs in one transaction, rolled back.
@@ -65,13 +68,36 @@ psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000006_audit_trig
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000007_audit_visibility.up.sql
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000008_audit_actor_restrict.up.sql
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.up.sql
+psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000010_collector_persistence.up.sql
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/tests/tenant_isolation.sql
-# rollback: apply the .down.sql files in reverse order (000008 -> 000001)
+# rollback: apply the .down.sql files in reverse order (000010 -> 000001)
 ```
 
 CI runs the same migration + test against a PostgreSQL 16 service
 container (job `DB migrations + tenant isolation`), including a
-rollback-and-reapply pass.
+rollback-and-reapply pass for migrations 000001–000010.
+
+## Collector credential and snapshot isolation
+
+Migration 000010 adds a random UUID lookup ID plus a 32-byte random
+secret for each cluster-scoped credential. Only the SHA-256 digest is
+stored in `collector_credential_secrets`; the raw `ksc_<id>.<secret>`
+value is returned once by the credential-creation endpoint. Credential
+metadata remains tenant-scoped and forced through RLS. A separate
+`NOLOGIN NOBYPASSRLS` role owns the `SECURITY DEFINER` authentication
+function; `kubeservice_app` receives only `EXECUTE` on that function,
+never direct access to stored digests. The function checks expiry,
+revocation, active cluster, and provider/customer relationships, then
+returns only the server-owned scope while locking the credential row
+for the ingestion transaction.
+
+Snapshots carry a collector-generated UUID unique per cluster. The
+unique constraint makes retries idempotent; the API compares an existing
+row's timestamp, computed status, summary, schema, and collector version
+and returns a conflict if the same ID is reused with different content.
+Snapshot writes use `tenanttx.WithCollectorTx` on the restricted app
+connection, set tenant context from the verified database scope, and
+commit only after the existing context tripwire.
 
 ## Tenant isolation model
 
@@ -127,5 +153,6 @@ rollback-and-reapply pass.
 
 ## Not in this slice
 
-OIDC login + token claims (KUB-9), audit-writing middleware (KUB-10),
-snapshot/finding/report tables (collector + module issues).
+OIDC login/token issuance (KUB-9), audit-writing middleware (KUB-10),
+or product behavior for the later drift, upgrade, security/reliability,
+and reporting/remediation modules.

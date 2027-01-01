@@ -7,11 +7,12 @@ status of every customer cluster — with read-only, least-privilege collection
 and no collection of Secret contents by default.
 
 > Status: **in development; no product module is complete**. The repo has
-> existing identity-verification foundations, OIDC PKCE/server-session
-> scaffolding, tenant-scoped module API/schema surfaces, and a read-only
-> Kubernetes API client. A production IdP is unselected, the collector is not
-> connected to persistence, and module detection/report workflows are not
-> implemented. See `docs/roadmap/MASTER_IMPLEMENTATION_PLAN.md`.
+> identity-verification foundations, OIDC PKCE/server-session scaffolding,
+> tenant-scoped module API/schema surfaces, and an in-progress secure
+> collector-to-PostgreSQL health pipeline on the Phase 4 branch. A production
+> IdP remains unselected, and drift/upgrade/security analysis and
+> reporting/remediation workflows are not implemented. See
+> `docs/roadmap/MASTER_IMPLEMENTATION_PLAN.md`.
 
 ## Modules (all mandatory)
 1. Multi-cluster health dashboard
@@ -32,12 +33,17 @@ and no collection of Secret contents by default.
 | `scripts/` | Developer utilities, e.g. structure check |
 
 ## Development
-Run the whole stack locally at zero cost (Windows 11 + Docker Desktop):
+Run the local foundations at zero cost (Windows 11 + Docker Desktop):
 
 ```powershell
-.\scripts\dev.ps1    # PostgreSQL + Go API + collector + AWS Emulator + Next.js :3000
+.\scripts\dev.ps1    # PostgreSQL + Go API + AWS Emulator + Next.js :3000
 .\scripts\stop.ps1   # stop everything (add -Volumes to wipe local DB data)
 ```
+
+The collector is intentionally opt-in: start it with
+`docker compose --profile collector up -d --build collector` only after
+creating the external Kubernetes token/CA and KubeService credential files
+documented in `services/collector/README.md`.
 
 Full guide — prerequisites, health checks, emulator limitations (Cognito
 V2_0 custom claims are dropped by the emulator; auth is tested with signed

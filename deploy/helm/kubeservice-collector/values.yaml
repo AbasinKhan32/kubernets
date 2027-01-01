@@ -1,7 +1,25 @@
 image:
   repository: kubeservice-collector
-  tag: "0.1.0-groundwork"
+  tag: "0.2.0"
   pullPolicy: IfNotPresent
 replicaCount: 1
-# Enrollment values (token/endpoint) are added by the collector issue.
-# No Secret contents are ever collected by this chart.
+collector:
+  enabled: false
+  apiURL: ""
+  kubernetesAPIURL: "https://kubernetes.default.svc"
+  interval: "5m"
+  timeout: "4m"
+  retryAttempts: 5
+  credentialSecret:
+    name: ""
+    key: "credential"
+  apiCASecret:
+    name: ""
+    key: "ca.crt"
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi

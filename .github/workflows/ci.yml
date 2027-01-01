@@ -126,6 +126,10 @@ jobs:
           KUBESERVICE_APP_PASSWORD: ci-dummy-validation
         run: |
           set -euo pipefail
+          mkdir -p .local/collector
+          printf 'ci-kube-token-not-valid\n' > .local/collector/kubernetes-token
+          printf 'ci-kube-ca-not-valid\n' > .local/collector/kubernetes-ca.crt
+          printf 'ci-service-credential-not-valid\n' > .local/collector/kubeservice-credential
           # `docker compose config` validates YAML syntax, the Compose
           # schema, and ${VAR:?} interpolation. It does NOT start
           # services, pull images, or contact a registry.
@@ -136,6 +140,10 @@ jobs:
           # never the PostgreSQL admin credentials.
           grep -q "postgres://kubeservice_app:" /tmp/compose-resolved.yml
           grep -q "@postgres:5432/kubeservice" /tmp/compose-resolved.yml
+          if grep -q "COLLECTOR_MODE" /tmp/compose-resolved.yml; then
+            echo "::error::collector must use the scheduled runtime, not groundwork mode"
+            exit 1
+          fi
           if grep -q "OIDC_" /tmp/compose-resolved.yml; then
             echo "::error::docker-compose.yml must not define OIDC_* variables"
             exit 1
@@ -152,6 +160,8 @@ jobs:
           grep -q "kubeservice-aws-emulator:local" /tmp/compose-local-resolved.yml
           grep -q "postgres://kubeservice_app:" /tmp/compose-local-resolved.yml
           test "$(grep -c 'host_ip: 127.0.0.1' /tmp/compose-local-resolved.yml)" -ge 3
+          docker compose -f docker-compose.yml --profile collector config > /tmp/compose-collector-resolved.yml
+          grep -q "KUBESERVICE_COLLECTOR_TOKEN_FILE: /run/secrets/kubeservice_credential" /tmp/compose-collector-resolved.yml
       - name: Build API image
         run: docker build -f services/api/Dockerfile -t kubeservice-api:ci .
       - name: Build collector image
@@ -189,6 +199,12 @@ jobs:
         run: helm lint deploy/helm/kubeservice-collector
       - name: Render chart (template validation, no cluster)
         run: helm template test deploy/helm/kubeservice-collector
+      - name: Render enabled collector with external Secret reference
+        run: |
+          helm template test deploy/helm/kubeservice-collector \
+            --set collector.enabled=true \
+            --set collector.apiURL=https://api.example.test \
+            --set collector.credentialSecret.name=external-collector-token
 
   db-migrations:
     name: DB migrations + tenant isolation
@@ -223,10 +239,12 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db/migrations/000007_audit_visibility.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000008_audit_actor_restrict.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.up.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/000010_collector_persistence.up.sql
       - name: Run tenant-isolation integration test
         run: psql -v ON_ERROR_STOP=1 -f db/tests/tenant_isolation.sql
       - name: Roll back and re-apply cleanly
         run: |
+          psql -v ON_ERROR_STOP=1 -f db/migrations/000010_collector_persistence.down.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.down.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000008_audit_actor_restrict.down.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000007_audit_visibility.down.sql
@@ -245,6 +263,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db/migrations/000007_audit_visibility.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000008_audit_actor_restrict.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.up.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/000010_collector_persistence.up.sql
           psql -v ON_ERROR_STOP=1 -f db/tests/tenant_isolation.sql
 
   go-integration:
@@ -284,6 +303,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db/migrations/000007_audit_visibility.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000008_audit_actor_restrict.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.up.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/000010_collector_persistence.up.sql
       - name: Vet integration tests
         run: |
           set +e

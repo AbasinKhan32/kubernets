@@ -8,7 +8,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/hamadalikhan8770/kubernets/services/collector/contract"
 )
 
 func TestCollectUsesOnlyReadOnlyEndpoints(t *testing.T) {
@@ -18,8 +22,16 @@ func TestCollectUsesOnlyReadOnlyEndpoints(t *testing.T) {
 		if r.Method != http.MethodGet {
 			t.Fatalf("method = %s, want GET", r.Method)
 		}
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Errorf("Kubernetes bearer token missing")
+		}
 		if r.URL.Path == "/api/v1/nodes" {
-			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{
+				map[string]any{"metadata": map[string]any{"name": "node-1"},
+					"status": map[string]any{"conditions": []any{
+						map[string]any{"type": "Ready", "status": "True"},
+					}}},
+			}})
 			return
 		}
 		if r.URL.Path == "/api/v1/namespaces" {
@@ -29,15 +41,28 @@ func TestCollectUsesOnlyReadOnlyEndpoints(t *testing.T) {
 			return
 		}
 		if r.URL.Path == "/api/v1/namespaces/default/pods" {
-			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{
+				map[string]any{"metadata": map[string]any{"name": "pod-1"},
+					"status": map[string]any{"phase": "Running", "conditions": []any{
+						map[string]any{"type": "Ready", "status": "True"},
+					}}},
+			}})
 			return
 		}
 		if r.URL.Path == "/apis/apps/v1/namespaces/default/deployments" {
-			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{
+				map[string]any{"metadata": map[string]any{"name": "deployment-1"},
+					"spec":   map[string]any{"replicas": 2},
+					"status": map[string]any{"readyReplicas": 1, "availableReplicas": 1, "updatedReplicas": 2}},
+			}})
 			return
 		}
 		if r.URL.Path == "/api/v1/namespaces/default/events" {
-			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{
+				map[string]any{"metadata": map[string]any{"name": "event-1"},
+					"reason": "FailedScheduling", "type": "Warning", "count": 1,
+					"message": "insufficient resources"},
+			}})
 			return
 		}
 		http.NotFound(w, r)
@@ -48,12 +73,18 @@ func TestCollectUsesOnlyReadOnlyEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := client.Collect(context.Background(), "test-cluster")
+	snapshot, err := client.Collect(context.Background(), "test-version")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.ClusterName != "test-cluster" {
-		t.Fatalf("cluster name = %q", snapshot.ClusterName)
+	if snapshot.CollectorVersion != "test-version" || !contract.IsUUID(snapshot.CollectionID) {
+		t.Fatalf("snapshot metadata = version %q, collection id %q", snapshot.CollectorVersion, snapshot.CollectionID)
+	}
+	if len(snapshot.Nodes) != 1 || !snapshot.Nodes[0].Ready ||
+		len(snapshot.Pods) != 1 || !snapshot.Pods[0].Ready ||
+		len(snapshot.Deployments) != 1 || snapshot.Deployments[0].Desired != 2 ||
+		len(snapshot.Events) != 1 || contract.HealthStatus(snapshot) != "degraded" {
+		t.Fatalf("collected health evidence = %+v", snapshot)
 	}
 	for _, path := range requested {
 		if path == "/api/v1/secrets" || len(path) >= 8 && path[len(path)-8:] == "/secrets" {
@@ -66,6 +97,52 @@ func TestSecretCollectionIsForbidden(t *testing.T) {
 	client := &Client{apiURL: "http://example.invalid", token: "test"}
 	if err := client.get(context.Background(), "/api/v1/namespaces/default/secrets", nil); err == nil {
 		t.Fatal("secret collection unexpectedly allowed")
+	}
+}
+
+func TestKubernetesResponseSizeIsBounded(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("x", maxKubernetesResponseBytes+1)))
+	}))
+	defer server.Close()
+	client, err := New(Config{APIURL: server.URL, BearerToken: "test-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response map[string]any
+	if err := client.get(context.Background(), "/api/v1/nodes", &response); err == nil {
+		t.Fatal("oversized Kubernetes response accepted")
+	}
+}
+
+func TestKubernetesRequestHonorsCallerTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	client, err := New(Config{APIURL: server.URL, BearerToken: "test-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	var response map[string]any
+	if err := client.get(ctx, "/api/v1/nodes", &response); err == nil {
+		t.Fatal("Kubernetes request ignored caller timeout")
+	}
+}
+
+func TestCollectorReadPathAllowlistRejectsUnexpectedResources(t *testing.T) {
+	for _, path := range []string{
+		"/api/v1/secrets",
+		"/api/v1/namespaces/default/secrets",
+		"/api/v1/namespaces/default/pods/log",
+		"/apis/apps/v1/namespaces/default/deployments/scale",
+		"/api/v1/namespaces/default%2fother/events",
+	} {
+		if allowedReadPath(path) {
+			t.Errorf("unexpected Kubernetes path allowed: %s", path)
+		}
 	}
 }
 

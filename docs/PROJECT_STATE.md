@@ -11,13 +11,16 @@ validation. Pricing is **provisional** and must not block development
 require explicit user approval.
 
 ## Current milestone
-**Audit correction (2027-01-01): no product module is complete.** The current
-feature branch `feature/oidc-modules-audit` contains unmerged OIDC PKCE/BFF,
-tenant-scoped module schema/API surfaces, and a read-only Kubernetes API client.
-These are foundations only: the IdP is not selected/configured, the collector
-does not persist data, and module detection/report workflows are not complete.
-See `docs/roadmap/MASTER_IMPLEMENTATION_PLAN.md` for audited status and
-acceptance criteria.
+**Phase 4 status (2027-01-01): local implementation and validation passed;
+live-cluster verification remains pending.** Branch
+`phase-4/collector-persistence` implements the read-only collector,
+cluster-scoped credentials, tenant-derived PostgreSQL snapshot ingestion,
+idempotent delivery/scheduling, and health freshness in the API/dashboard.
+It is not merged or production-deployed. The current `kind-aegis-test` context
+was not used because deployment authorization was not confirmed. The human
+identity provider remains unselected, and Modules 2–5 remain incomplete.
+See `docs/roadmap/MASTER_IMPLEMENTATION_PLAN.md` for evidence and acceptance
+criteria.
 
 **Repository and engineering foundation: COMPLETE** (KUB-5 scaffold → KUB-6 CI/protection → KUB-7 Docker/Helm → KUB-8 tenant schema → KUB-37/KUB-38/KUB-39 security corrections).
 **Authentication and multi-tenancy foundations: COMPLETE** (KUB-41 JWT/JWKS → KUB-40 middleware → KUB-43 tenant context → KUB-44 connection identity → KUB-42 RBAC → KUB-45 evaluation → KUB-47 hardening; branch protection completed under KUB-46). **KUB-9 (parent epic) is PARKED** in Linear (Todo, unstarted, unassigned; sub-issues proceed as separately approved phases). **Phase 1 (KUB-49): COMPLETE** — server PostgreSQL pool from `DATABASE_URL` (fail-closed 503 degradation, no privileged fallback) + first tenant-scoped read-only route `GET /api/v1/clusters` (`reports.read` + `tenanttx.WithTxReadOnly`, one fixed static SELECT with no bind parameters or request-controlled interpolation, real PostgreSQL 16 integration tests in the required CI job).
@@ -49,10 +52,9 @@ acceptance criteria.
 - Monorepo scaffold: `app/`, `services/api/`, `services/collector/`,
   `deploy/{helm,docker}/`, `.github/workflows/`, `docs/`, `scripts/`
   (per-area README; minimal Go entrypoints exist from KUB-7).
-- Database: `db/migrations/` (000001–000009) + `db/tests/tenant_isolation.sql`
-  (KUB-8, hardened by KUB-37/38/39; 000009 is unmerged branch work) — tenant
-  schema with forced RLS, append-only audit, DB-level viewer role, and
-  tenant-scoped module storage; see `db/README.md`.
+- Database: `db/migrations/` (000001–000010) + `db/tests/tenant_isolation.sql`
+  — tenant schema with forced RLS, append-only audit, DB-level viewer role,
+  tenant-scoped module storage, and collector persistence; see `db/README.md`.
 - Auth: OIDC token verification (KUB-41) + bearer middleware
   (KUB-40, incl. duplicate-Authorization rejection) + PostgreSQL
   tenant context from verified claims (KUB-43, PR #18:
@@ -108,15 +110,17 @@ Current feature branch (not yet merged):
 - `000009_module_data` adds tenant RLS storage for health, drift, upgrade,
   security, and remediation. Authenticated read endpoints exist; the viewer
   role has read-only table grants. These are storage/API foundations only.
-- Collector can GET nodes, namespaces, pods, deployments, and events over TLS
-  (no Secret endpoint), but only prints snapshots. It does not persist data,
-  schedule collection, or deploy cluster RBAC.
+- Phase 4 implements read-only TLS collection, a dedicated cluster-scoped
+  credential lifecycle, authenticated tenant-derived ingestion, idempotent
+  PostgreSQL persistence, periodic scheduling/retries, least-privilege
+  collector RBAC, and health freshness in the dashboard. Local validation is
+  recorded in the master plan. Live disposable-cluster verification remains
+  pending, so Phase 4 is not complete.
 
 Not built / still blocked:
 - Production identity provider configuration, user/role provisioning,
   account lifecycle, and end-to-end sign-in (ADR-0001 decision pending).
-- Collector persistence, scheduling, cluster onboarding, least-privilege
-  Kubernetes manifests, retries, and real disposable-cluster verification.
+- Real disposable-cluster verification for Phase 4 (authorization pending).
 - Module 1 aggregation from fresh collector data; Modules 2–4 detection
   algorithms; Module 5 report generation and remediation lifecycle.
 - KUB-10 audit wiring, production observability/backup/restore, and deployment.

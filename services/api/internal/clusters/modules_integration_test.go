@@ -99,6 +99,7 @@ func TestIntegrationHealthAndModuleRoutesEnforceFreshnessAndTenantScope(t *testi
 			Status      string          `json:"status"`
 			UpdatedAt   time.Time       `json:"updated_at"`
 			HasSnapshot bool            `json:"has_snapshot"`
+			Stale       bool            `json:"stale"`
 			Summary     json.RawMessage `json:"summary"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
@@ -110,14 +111,14 @@ func TestIntegrationHealthAndModuleRoutesEnforceFreshnessAndTenantScope(t *testi
 		if err := json.Unmarshal(got.Summary, &summary); err != nil {
 			t.Fatal(err)
 		}
-		if got.Status != "degraded" || !got.HasSnapshot ||
+		if got.Status != "degraded" || !got.HasSnapshot || !got.Stale ||
 			!got.UpdatedAt.Equal(time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)) ||
 			summary.Nodes != 2 {
 			t.Fatalf("health response = %+v, want latest degraded snapshot", got)
 		}
 	})
 
-	t.Run("missing snapshot is explicit and uses cluster status", func(t *testing.T) {
+	t.Run("missing snapshot is explicit and never reports healthy", func(t *testing.T) {
 		rec := clDoModuleRoute(t, mux, admin, "/api/v1/clusters/"+clClusterDelta+"/health")
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
@@ -129,8 +130,8 @@ func TestIntegrationHealthAndModuleRoutesEnforceFreshnessAndTenantScope(t *testi
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
 		}
-		if got.Status != "enrolling" || got.HasSnapshot {
-			t.Fatalf("health response = %+v, want cluster fallback and no snapshot", got)
+		if got.Status != "unknown" || got.HasSnapshot {
+			t.Fatalf("health response = %+v, want unknown status and no snapshot", got)
 		}
 	})
 

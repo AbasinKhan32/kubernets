@@ -11,13 +11,19 @@ import (
 )
 
 type Response struct {
-	ClusterID   string          `json:"cluster_id"`
-	Name        string          `json:"name"`
-	Status      string          `json:"status"`
-	UpdatedAt   time.Time       `json:"updated_at"`
-	HasSnapshot bool            `json:"has_snapshot"`
-	Summary     json.RawMessage `json:"summary"`
+	ClusterID        string          `json:"cluster_id"`
+	Name             string          `json:"name"`
+	Status           string          `json:"status"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+	CollectedAt      *time.Time      `json:"collected_at"`
+	HasSnapshot      bool            `json:"has_snapshot"`
+	Stale            bool            `json:"stale"`
+	SchemaVersion    *int            `json:"schema_version"`
+	CollectorVersion *string         `json:"collector_version"`
+	Summary          json.RawMessage `json:"summary"`
 }
+
+const staleAfter = 15 * time.Minute
 
 func NewHandler(db *sql.DB) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -40,13 +46,16 @@ func NewHandler(db *sql.DB) http.Handler {
 		err := tenanttx.WithTxReadOnly(r.Context(), db, claims, func(tx *sql.Tx) error {
 			row := tx.QueryRowContext(r.Context(), `
 				SELECT c.id::text, c.name,
-				       COALESCE(h.status, c.status),
+				       COALESCE(h.status, 'unknown'),
 				       COALESCE(h.collected_at, c.updated_at),
+				       h.collected_at,
 				       h.id IS NOT NULL,
-				       COALESCE(h.summary, '{}'::jsonb)
+				       COALESCE(h.summary, '{}'::jsonb),
+				       h.schema_version,
+				       h.collector_version
 				FROM clusters c
 				LEFT JOIN LATERAL (
-					SELECT id, status, collected_at, summary
+					SELECT id, status, collected_at, summary, schema_version, collector_version
 					FROM cluster_health_snapshots
 					WHERE cluster_id = c.id
 					ORDER BY collected_at DESC, id DESC
@@ -55,14 +64,31 @@ func NewHandler(db *sql.DB) http.Handler {
 				WHERE c.id = $1
 				LIMIT 1`, clusterID)
 			var raw []byte
+			var collectedAt sql.NullTime
+			var schemaVersion sql.NullInt64
+			var collectorVersion sql.NullString
 			if err := row.Scan(&response.ClusterID, &response.Name, &response.Status,
-				&response.UpdatedAt, &response.HasSnapshot, &raw); err != nil {
+				&response.UpdatedAt, &collectedAt, &response.HasSnapshot, &raw,
+				&schemaVersion, &collectorVersion); err != nil {
 				if err == sql.ErrNoRows {
 					return sql.ErrNoRows
 				}
 				return err
 			}
 			response.Summary = raw
+			if collectedAt.Valid {
+				collected := collectedAt.Time
+				response.CollectedAt = &collected
+				response.Stale = time.Since(collected) > staleAfter
+			}
+			if schemaVersion.Valid {
+				version := int(schemaVersion.Int64)
+				response.SchemaVersion = &version
+			}
+			if collectorVersion.Valid {
+				version := collectorVersion.String
+				response.CollectorVersion = &version
+			}
 			return nil
 		})
 		if err == sql.ErrNoRows {

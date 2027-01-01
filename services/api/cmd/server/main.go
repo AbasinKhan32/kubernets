@@ -24,6 +24,7 @@ import (
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/auth"
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/authz"
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/clusters"
+	collectorapi "github.com/hamadalikhan8770/kubernets/services/api/internal/collector"
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/health"
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/modules"
 )
@@ -131,7 +132,14 @@ func newHandler(verifier *auth.Verifier, db *sql.DB) http.Handler {
 	protected.Handle("GET /api/v1/clusters/{id}/upgrade", authz.Require(authz.PermissionReportsRead)(modules.UpgradeHandler(db)))
 	protected.Handle("GET /api/v1/clusters/{id}/security", authz.Require(authz.PermissionReportsRead)(modules.SecurityHandler(db)))
 	protected.Handle("GET /api/v1/clusters/{id}/remediation", authz.Require(authz.PermissionReportsRead)(modules.RemediationHandler(db)))
+	collectorHandler := collectorapi.NewHandler(db)
+	protected.Handle("POST /api/v1/clusters/{clusterID}/collector-credentials",
+		authz.Require(authz.PermissionProviderAdminister)(http.HandlerFunc(collectorHandler.CreateCredential)))
+	protected.Handle("DELETE /api/v1/clusters/{clusterID}/collector-credentials/{credentialID}",
+		authz.Require(authz.PermissionProviderAdminister)(http.HandlerFunc(collectorHandler.RevokeCredential)))
 	mux.Handle("/", auth.Middleware(verifier)(protected))
+	mux.Handle("POST /api/v1/collector/snapshots",
+		collectorapi.MachineAuth(http.HandlerFunc(collectorHandler.Ingest)))
 	return withCORS(mux)
 }
 
@@ -161,7 +169,7 @@ func withCORS(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
 				return

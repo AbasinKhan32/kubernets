@@ -1,3 +1,4 @@
+{{- if .Values.collector.enabled }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -13,15 +14,67 @@ spec:
         app: {{ .Release.Name }}-collector
     spec:
       serviceAccountName: {{ .Release.Name }}-collector
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: collector
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
-            - name: COLLECTOR_MODE
-              value: "groundwork"
+            - name: KUBERNETES_API_URL
+              value: {{ .Values.collector.kubernetesAPIURL | quote }}
+            - name: KUBESERVICE_API_URL
+              value: {{ required "collector.apiURL is required when collector.enabled=true" .Values.collector.apiURL | quote }}
+            - name: KUBESERVICE_COLLECTOR_TOKEN_FILE
+              value: /var/run/kubeservice-credential/{{ .Values.collector.credentialSecret.key }}
+            - name: COLLECTOR_INTERVAL
+              value: {{ .Values.collector.interval | quote }}
+            - name: COLLECTOR_TIMEOUT
+              value: {{ .Values.collector.timeout | quote }}
+            - name: COLLECTOR_RETRY_ATTEMPTS
+              value: {{ .Values.collector.retryAttempts | quote }}
+            - name: COLLECTOR_VERSION
+              value: {{ .Chart.AppVersion | quote }}
+            {{ if .Values.collector.apiCASecret.name }}
+            - name: KUBESERVICE_API_CA_FILE
+              value: /var/run/kubeservice-api-ca/{{ .Values.collector.apiCASecret.key }}
+            {{ end }}
+          volumeMounts:
+            - name: collector-credential
+              mountPath: /var/run/kubeservice-credential
+              readOnly: true
+            {{ if .Values.collector.apiCASecret.name }}
+            - name: kubeservice-api-ca
+              mountPath: /var/run/kubeservice-api-ca
+              readOnly: true
+            {{ end }}
+          resources:
+{{ toYaml .Values.resources | indent 12 }}
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
-            readOnlyRootFilesystem: true
+      volumes:
+        - name: collector-credential
+          secret:
+            secretName: {{ required "collector.credentialSecret.name is required when collector.enabled=true" .Values.collector.credentialSecret.name }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.collector.credentialSecret.key }}
+                path: {{ .Values.collector.credentialSecret.key }}
+        {{ if .Values.collector.apiCASecret.name }}
+        - name: kubeservice-api-ca
+          secret:
+            secretName: {{ .Values.collector.apiCASecret.name }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.collector.apiCASecret.key }}
+                path: {{ .Values.collector.apiCASecret.key }}
+        {{ end }}
+{{- end }}

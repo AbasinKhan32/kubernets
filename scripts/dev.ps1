@@ -6,7 +6,7 @@
     Prepares and starts the whole local stack at zero cost:
       * PostgreSQL 16 (Docker, compose service "postgres")
       * Go API (Docker by default; see -HostApi for host mode)
-      * Collector in groundwork mode (Docker; no cluster access)
+      * Collector is opt-in via the Compose "collector" profile
       * AWS Emulator (Docker, profile "emulator", 127.0.0.1:9297 only)
         with a seeded local Cognito pool / app client / dev user
       * Next.js frontend dev server on http://localhost:3000 (host)
@@ -292,6 +292,10 @@ if (!$SkipMigrations -and $pgReady) {
             $moduleTables = Invoke-Psql -Capture -Sql "SELECT CASE WHEN to_regclass('public.cluster_health_snapshots') IS NOT NULL AND to_regclass('public.configuration_drift') IS NOT NULL AND to_regclass('public.upgrade_readiness') IS NOT NULL AND to_regclass('public.security_findings') IS NOT NULL AND to_regclass('public.remediation_items') IS NOT NULL THEN 'yes' ELSE 'no' END;"
             if ($moduleTables -eq 'yes' -and ($migrationFiles.Name -contains '000009_module_data.up.sql')) {
                 Invoke-Psql -Sql "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('000009_module_data') ON CONFLICT (version) DO NOTHING;" | Out-Null
+            }
+            $collectorSchema = Invoke-Psql -Capture -Sql "SELECT CASE WHEN to_regclass('public.collector_credentials') IS NOT NULL AND to_regclass('public.collector_credential_secrets') IS NOT NULL AND (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'cluster_health_snapshots' AND column_name IN ('collection_id', 'schema_version', 'collector_version')) = 3 AND EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = 'authenticate_collector_credential') THEN 'yes' ELSE 'no' END;"
+            if ($collectorSchema -eq 'yes' -and ($migrationFiles.Name -contains '000010_collector_persistence.up.sql')) {
+                Invoke-Psql -Sql "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('000010_collector_persistence') ON CONFLICT (version) DO NOTHING;" | Out-Null
             }
         }
         $applied = 0; $skipped = 0
