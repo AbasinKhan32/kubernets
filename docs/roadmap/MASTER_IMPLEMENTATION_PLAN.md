@@ -1,31 +1,28 @@
 # KubeService Report — Master Implementation Plan
 
 Audit snapshot: 2027-01-01. `main` is at
-`474a6ae72e4ac55e594dd9ca0322bb666fd5632c`; PR #42 and Phase 4 PR #43 are
-merged. The current workspace branch `fix/collector-token-rotation` adds
-per-request projected service-account token reload and remains unmerged. Phase
-4 is not production-deployed; live disposable-cluster verification remains
-pending.
+`01efdcdbe0981f8b399c03e88ee3c7e130f8b75b`; PRs #42–#44 are merged. PR #44
+adds per-request projected service-account token reload. Phase 4 is not
+production-deployed; live disposable-cluster verification remains pending.
 
 ## Status summary
 
 The repository contains completed engineering, database, token verification,
 authorization, tenant transaction, CI, and local-development foundations.
-Merged PR #43 implements the collector-to-database health pipeline; its
-required GitHub Actions checks passed, but it has not been verified against a
-live Kubernetes cluster. The current token-rotation follow-up changes the
-collector to reload projected service-account tokens for each request and is
-unmerged. The repository does **not** contain a production user login or
-complete product modules. Production readiness is **BLOCKED** by the
-unselected identity-provider decision, pending live-cluster verification,
-unfinished later-module behavior, and unconfigured production infrastructure.
+Merged PR #43 implements the collector-to-database health pipeline; PR #44
+fixes projected service-account token rotation by rereading the token file for
+each Kubernetes API request. The PR #44 workflow and post-merge main workflow
+both passed all nine jobs. The product has not been verified against a live
+Kubernetes cluster and does **not** contain a production user login or complete
+product modules. Production readiness is **BLOCKED** by the unselected
+identity-provider decision, pending live-cluster verification, unfinished
+later-module behavior, and unconfigured production infrastructure.
 
-Evidence checked: `origin/main` at `474a6ae`, PRs #1–#43 (all merged before
-this follow-up), Phase 4 Actions run 53149639286 (all jobs succeeded), the
-token-rotation branch and current source/tests. GitHub's dedicated
-branch-protection endpoints returned 404 in the prior audit; prior
-`docs/PROJECT_STATE.md` records eight required checks and branch protection.
-No branch protection was changed.
+Evidence checked: `origin/main` at `01efdcd`, PRs #1–#44 (all merged),
+Phase 4 PR #43 Actions run 53149639286, PR #44 Actions run 53151818533, and
+post-merge main Actions run 53156465597 (all nine jobs succeeded). The main
+branch API reports `protected=true` and the same eight required status
+contexts. No branch protection or required check was changed.
 
 ## Phase inventory
 
@@ -78,7 +75,7 @@ No branch protection was changed.
 - **Files:** `services/api/internal/{auth,authz,tenanttx,clusters}`,
   `db/migrations/000001`–`000008`, existing PostgreSQL integration suites.
 - **Current main state:** migration `000009` adds RLS-protected module
-  storage; module API routes and PKCE/BFF UI scaffolding are in PR #42. The
+  storage; module API routes and PKCE/BFF UI scaffolding were merged in PR #42. The
   BFF verifies the ID-token signature, issuer, client audience, age, and nonce
   using the configured issuer JWKS, and sends only the JWT access token to the
   API, whose configured issuer/audience and DB claim mapping remain the
@@ -105,10 +102,10 @@ No branch protection was changed.
 - **Status:** PARTIALLY COMPLETE on main (PR #42 merged).
 - **Objective:** provide the first real user journey for login and
   tenant-scoped cluster viewing.
-- **Completed evidence:** dashboard scaffold existed on main; PR #42 builds a
-  cluster list/detail UI and server-side PKCE callback/proxy routes with an
-  access-token-only backend session and an automated local-provider route
-  integration test.
+- **Completed evidence:** dashboard scaffold existed on main; merged PR #42
+  added the cluster list/detail UI and server-side PKCE callback/proxy routes
+  with an access-token-only backend session and an automated local-provider
+  route integration test.
 - **Files:** `app/app/page.tsx`, `app/app/login/`, `app/app/clusters/`,
   `app/app/api/`, `app/lib/oidc-server.ts`.
 - **Missing:** selected IdP config, usable provisioned test account, browser
@@ -126,19 +123,20 @@ No branch protection was changed.
   NOT COMPLETE pending live disposable-cluster verification.
 - **Objective:** collect operational health safely and render current,
   tenant-scoped cluster health.
-- **Completed evidence:** branch implements a read-only Kubernetes client for
-  nodes, namespaces, pods, deployments, and events; credential issuance and
-  revocation; digest-only machine credentials; authenticated, tenant-derived
-  snapshot ingestion; idempotent PostgreSQL persistence under forced RLS;
-  scheduled collection with bounded retries and graceful shutdown; and
-  snapshot freshness in the health API/dashboard. PR #43 CI run
-  53149639286 passed every job, including Go race/vulnerability checks and
-  real PostgreSQL 16 integration tests. A follow-up on
-  `fix/collector-token-rotation` reloads the projected service-account token
-  per Kubernetes API request and is not yet merged. Helm RBAC is limited to
-  `get`/`list` on the collected resource types and uses externally created
-  Secrets. Local Go unit/race/integration, PostgreSQL, frontend, Docker,
-  Helm, Compose, structure, and vulnerability checks passed.
+- **Completed evidence:** merged code provides a read-only Kubernetes client
+  for nodes, namespaces, pods, deployments, and events; credential issuance
+  and revocation; digest-only machine credentials; authenticated,
+  tenant-derived snapshot ingestion; idempotent PostgreSQL persistence under
+  forced RLS; scheduled collection with bounded retries and graceful
+  shutdown; and snapshot freshness in the health API/dashboard. PR #44
+  rereads the projected service-account token file for every Kubernetes API
+  request, handling token rotation without a pod restart. PR #43 CI run
+  53149639286, PR #44 CI run 53151818533, and post-merge main run 53156465597
+  passed all nine jobs, including Go race/vulnerability checks and real
+  PostgreSQL 16 integration tests. Helm RBAC is limited to `get`/`list` on
+  the collected resource types and uses externally created Secrets. Local
+  Go unit/race/integration, PostgreSQL, frontend, Docker, Helm, Compose,
+  structure, and vulnerability checks passed.
 - **Files:** migration `000010`, `services/api/internal/collector/`,
   collector contract/delivery/runner packages, health API/UI, collector Helm
   chart, Compose configuration, CI, and associated documentation/tests.
@@ -240,7 +238,7 @@ No branch protection was changed.
 
 ## Prior workspace validation record (pre-Phase 4)
 
-The current branch (not yet pushed at the time of this audit) passed:
+The pre-Phase 4 workspace (historical record, before PR #43 was published) passed:
 
 - `bash ./scripts/check-structure.sh`
 - `bash ./scripts/tests/test-cognito-parsing.sh` (13 passed)
@@ -263,7 +261,7 @@ production deployment, or current GitHub branch-protection API state.
 
 ## Phase 4 execution validation (2027-01-01)
 
-The `phase-4/collector-persistence` worktree passed:
+The Phase 4 implementation published in PR #43 passed:
 
 - `go vet ./...`, `go test ./...`, `go test -race ./...`, and
   `go test -p 1 -tags=integration ./services/api/internal/tenanttx
@@ -279,8 +277,8 @@ The `phase-4/collector-persistence` worktree passed:
 
 Not verified: a live collector run against Kubernetes. The active context is
 `kind-aegis-test`, but a deployment was not authorized; this remains a Phase
-4 acceptance blocker. GitHub Actions have not completed for this branch and
-must be checked separately after publication.
+4 acceptance blocker. GitHub Actions have since completed successfully for
+PR #43, PR #44, and the post-merge main commit; see the evidence above.
 
 ## Execution order and work not to skip
 
