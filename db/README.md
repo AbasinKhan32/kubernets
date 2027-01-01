@@ -35,6 +35,10 @@ PostgreSQL schema for KubeService Report. Entities follow the Notion
 - `migrations/000010_collector_persistence.{up,down}.sql` — snapshot
   idempotency metadata, cluster-scoped credentials and secret digests,
   forced RLS, and the narrowly privileged collector-auth verifier role.
+- `migrations/000011_configuration_drift.{up,down}.sql` — immutable,
+  tenant-scoped Deployment configuration baselines (replicas, container
+  images, env names, labels), drift finding lifecycle metadata/evidence,
+  and deterministic snapshot ingestion ordering.
 - `tests/tenant_isolation.sql` — integration test proving provider
   isolation, customer scoping, blocked cross-tenant inserts, and
   append-only audit rows. Runs in one transaction, rolled back.
@@ -69,13 +73,14 @@ psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000007_audit_visi
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000008_audit_actor_restrict.up.sql
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.up.sql
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000010_collector_persistence.up.sql
+psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000011_configuration_drift.up.sql
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/tests/tenant_isolation.sql
-# rollback: apply the .down.sql files in reverse order (000010 -> 000001)
+# rollback: apply the .down.sql files in reverse order (000011 -> 000001)
 ```
 
 CI runs the same migration + test against a PostgreSQL 16 service
 container (job `DB migrations + tenant isolation`), including a
-rollback-and-reapply pass for migrations 000001–000010.
+rollback-and-reapply pass for migrations 000001–000011.
 
 ## Collector credential and snapshot isolation
 
@@ -98,6 +103,35 @@ and returns a conflict if the same ID is reused with different content.
 Snapshot writes use `tenanttx.WithCollectorTx` on the restricted app
 connection, set tenant context from the verified database scope, and
 commit only after the existing context tripwire.
+
+## Configuration drift baselines
+
+Provider administrators can append a new immutable baseline revision for a
+cluster with `POST /api/v1/clusters/{id}/drift-baselines`. Tenant and creator
+identity are read from the verified claims and database membership; request
+bodies cannot select provider, customer, cluster, or owner. The supported
+baseline surface is Kubernetes Deployments identified by namespace/name,
+with `info`/`warning`/`critical` severity and these compared fields:
+`spec.replicas`, container images and environment variable **names**
+(never values), and metadata labels. Fields absent from a revision are
+unmanaged; replica-only baselines stored before the surface expansion
+remain valid. The baseline `desired` document is JSONB, so the expanded
+fields need no migration beyond `000011`. Unknown fields are rejected —
+in particular environment values can never be stored in a baseline — and
+collector ingestion evaluates only the latest snapshot against the newest
+baseline that existed when that snapshot was collected.
+
+The collector reads the same non-sensitive Deployment configuration
+(replicas, container images, env names, labels) under its existing
+get/list RBAC; it never reads Secret objects or env values. Evaluation
+records missing, unexpected, and mismatched Deployments with
+expected/observed evidence. Repeated findings update their last-seen time; matching snapshots
+resolve findings, and a later regression reopens the same finding and
+increments its reopen count. Baseline rows are append-only for the runtime
+role and forced through tenant RLS. The collector still performs only
+read/list operations and never reads Kubernetes Secret objects. When two
+snapshots have the same collection timestamp, a server-assigned ingestion
+sequence provides deterministic latest-snapshot ordering.
 
 ## Tenant isolation model
 
@@ -154,5 +188,6 @@ commit only after the existing context tripwire.
 ## Not in this slice
 
 OIDC login/token issuance (KUB-9), audit-writing middleware (KUB-10),
-or product behavior for the later drift, upgrade, security/reliability,
-and reporting/remediation modules.
+configuration-drift coverage beyond the documented Deployment surface
+(other kinds, volumes, env values, remediation linkage), upgrade-readiness
+analysis, security/reliability checks, and reporting/remediation workflows.

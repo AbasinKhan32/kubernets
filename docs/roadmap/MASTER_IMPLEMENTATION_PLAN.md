@@ -1,10 +1,11 @@
 # KubeService Report — Master Implementation Plan
 
-Audit snapshot: 2027-01-01 (after PR #46). Upstream `main` is at
-`727f4148145d8e4ecbc5d30e1a641fb96d2c5635`; PRs #42–#46 are merged.
+Audit snapshot: 2027-01-01 (after PR #47). Upstream `main` is at
+`28931e0f0a5b56262caabfd019752fd215924fdd`; PRs #42–#47 are merged.
 PR #44 adds per-request projected service-account token reload; PR #45
-synchronizes this roadmap and PR #46 refreshes project status. Phase 4 is not
-production-deployed; live disposable-cluster verification remains pending.
+synchronizes this roadmap, PR #46 refreshes project status, and PR #47
+corrects collector verification documentation. Phase 4 is not
+production-deployed; live disposable-cluster verification remains NOT VERIFIED.
 
 ## Status summary
 
@@ -15,16 +16,22 @@ fixes projected service-account token rotation by rereading the token file for
 each Kubernetes API request. The PR #44 workflow and post-merge main workflow
 both passed all nine jobs. The product has not been verified against a live
 Kubernetes cluster and does **not** contain a production user login or complete
-product modules. Production readiness is **BLOCKED** by the unselected
-identity-provider decision, pending live-cluster verification, unfinished
-later-module behavior, and unconfigured production infrastructure.
+product modules. Phase 5's documented Deployment surface (replicas, container images,
+labels, env names) is implemented in the change carrying this plan
+forward — successor to draft PR #48's bounded replica slice, whose
+commits are preserved — with acceptance completing on its merge,
+review, and passing CI.
+Production readiness is **BLOCKED** by the unselected identity-provider
+decision, pending live-cluster verification, unfinished later-module behavior,
+and unconfigured production infrastructure.
 
 Evidence checked: upstream `main` at
-`727f4148145d8e4ecbc5d30e1a641fb96d2c5635`; PRs #42–#46 are merged.
+`28931e0f0a5b56262caabfd019752fd215924fdd`; PRs #42–#47 are merged.
 PR #43 Actions run 53149639286, PR #44 Actions run 53151818533, PR #45
-Actions run 53157025833, and PR #46 Actions run 53158450450 passed all nine
-jobs. Fork `main` (`798c9bca52afdfc10fdacfdbcbc28b3fc5818309`) is one commit
-behind upstream. The upstream main branch listing reports `protected=true`.
+Actions run 53157025833, PR #46 Actions run 53158450450, and PR #47's nine
+required CI jobs passed. Fork `main`
+(`798c9bca52afdfc10fdacfdbcbc28b3fc5818309`) is an ancestor and behind
+upstream. The upstream main branch listing reports `protected=true`.
 This audit could not retrieve the live required-check list (REST returned
 404; GraphQL exposed no branch-protection rule nodes); the owner-verified
 eight contexts recorded under KUB-46 remain the available evidence. No
@@ -158,24 +165,71 @@ branch-protection settings were changed.
   separately approved disposable cluster). The human OIDC provider decision
   remains pending and is not made by this phase.
 - **Acceptance:** local collector/API/PostgreSQL/dashboard integration is
-  verified; the real-cluster criterion is not. Do not mark Phase 4 complete
-  or start dependent Module 2 work until the live-cluster check passes.
+  verified; the real-cluster criterion is NOT VERIFIED. Do not mark Phase 4
+  complete. Per the updated execution rules, deterministic automated snapshots
+  may be used for independent Phase 5–8 development while live-cluster
+  verification remains pending; this does not constitute Phase 4 acceptance.
 
 ### Phase 5 — Module 2: configuration drift
 
-- **Status:** NOT STARTED (schema and read endpoint only in current branch).
+- **Status:** Implementation COMPLETE in the change carrying this plan
+  forward (successor to draft PR #48, whose commits are preserved in its
+  history); Phase 5 acceptance completes when that change merges. Phase 4
+  live-cluster verification remains NOT VERIFIED (separate blocker).
 - **Objective:** compare a defined desired baseline to live supported
   resources and track actionable drift.
-- **Files:** `configuration_drift` migration table and `drift` list endpoint
-  in current branch.
-- **Missing:** baseline ownership/versioning, normalized resource
-  representation, comparison algorithm, severity rules, detection lifecycle,
-  resolution/reopen behavior, collection pipeline and remediation linkage.
-- **Required tests:** deterministic fixtures, drift lifecycle, tenant isolation,
-  supported-kind and sensitive-field exclusions.
-- **Dependencies:** collector persistence and Module 1 resource inventory.
-- **Acceptance:** reproducible drift findings with evidence and tenant-safe
-  lifecycle. Not met.
+- **Implemented:** immutable tenant-owned baseline revisions for
+  Deployments covering `spec.replicas`, container images, metadata
+  labels, and per-container environment variable names; provider-admin
+  create/read API; deterministic normalization (sorted containers/env
+  names, validated labels/images); missing, unexpected, and per-field
+  mismatch findings with severity and expected/observed evidence;
+  resolution and reopening; collection-transaction integration; tenant
+  RLS; database enforcement that a baseline's cluster and customer belong
+  together; dashboard baseline seeding (including containers/labels) and
+  evidence display. Fields absent from a revision are unmanaged, so
+  replica-only baselines stored before this surface remain valid.
+- **Documented surface and exclusions:** resource kind Deployment only.
+  Environment **values** (inline or via Secret/ConfigMap `valueFrom`)
+  are never collected, accepted, stored, or compared — the collector
+  does not decode them, the contract has no value field, and strict
+  decoding rejects them at ingestion and baseline creation (tested).
+  Volumes, init/ephemeral containers, Secrets, ConfigMaps, and other
+  resource kinds are explicit exclusions (collector RBAC/allowlist
+  unchanged: it still cannot read Secrets), as is remediation linkage
+  (Module 5). This is the complete documented Phase 5 surface, not a
+  general Kubernetes configuration-drift engine.
+- **Files:** migration `000011`, `services/api/internal/drift/`, collector
+  ingestion integration, provider-admin API routing, dashboard/BFF, tests,
+  local migration tracking, CI migration sequence, and documentation.
+- **Local evidence:** deterministic Go unit tests, Go race suite, Go vet,
+  Go vulnerability scan, PostgreSQL 16 migrations 000001–000011 applied,
+  migration 000011 rollback/reapply and tenant-isolation tests,
+  PostgreSQL integration tests for baseline authorization/versioning,
+  ingestion comparison, evidence, tenant isolation, resolution/reopening and
+  stale-snapshot and equal-timestamp ordering, plus frontend typecheck/build/
+  OIDC-BFF tests, npm audit, structure check, and API/collector Docker builds
+  passed. Independent diff review found two correctness issues; both are
+  fixed and the reviewer confirmed no remaining concrete concerns. The full
+  migration-chain rollback passed in CI. Draft PR #48 (bounded replica
+  slice) passed all nine CI jobs (run 53165788427) but was superseded by
+  this change, which preserves its commits, expands the surface above,
+  and records its own exact-commit CI results in its PR description. No
+  Kubernetes cluster was used at any point; deterministic fixtures and
+  fake API servers only.
+- **Missing for full acceptance:** nothing within the documented surface —
+  remaining gates are the independent review of this change, passing CI on
+  its exact commit, and merge. The separate Phase 4 live-cluster
+  verification blocker is preserved unchanged (NOT VERIFIED).
+- **Required tests:** deterministic fixtures, drift lifecycle, tenant
+  isolation, supported-kind and sensitive-field exclusions — all present
+  (engine unit tests per field, collector capture/exclusion tests,
+  PostgreSQL integration lifecycle/tenant tests, strict-decode env-value
+  rejection at ingestion and baseline creation).
+- **Dependencies:** collector persistence and Module 1 resource inventory (met).
+- **Acceptance:** a complete documented supported surface with reproducible
+  findings, evidence and tenant-safe lifecycle; met when this change is
+  reviewed, CI-passing, and merged.
 
 ### Phase 6 — Module 3: upgrade readiness
 
@@ -290,6 +344,7 @@ completed successfully for PRs #43–#46; see the evidence above.
 Complete and publish a phase only after its acceptance tests pass. Do not mark
 the current database/API/UI/collector surfaces as complete product modules.
 Phase 4's local acceptance checks pass, but its live-cluster criterion remains
-pending; do not advance to Phase 5 until that verification is authorized and
-passes. Keep `main` protected and use independent PRs where a phase is
-independently verifiable.
+NOT VERIFIED. Do not mark Phase 4 complete. Continue independent Phase 5–8
+work using deterministic snapshots as authorized by the updated execution
+rules; do not claim live-cluster verification. Keep `main` protected and use
+independent PRs where a phase is independently verifiable.

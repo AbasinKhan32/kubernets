@@ -12,7 +12,7 @@
 //
 // Excluded from the default build by the "integration" tag;
 // run in CI by the required "Go integration tests (PostgreSQL
-// tenant context)" job. Prerequisites: migrations 000001-000009
+// tenant context)" job. Prerequisites: migrations 000001-000011
 // applied to an empty database and TENANTTX_TEST_DATABASE_URL
 // set to a SUPERUSER connection URL (setup/seeding only; the
 // same variable as the tenanttx suite, so both suites share
@@ -99,12 +99,12 @@ func clSetup(t *testing.T) *sql.DB {
 
 	var nTables int
 	err := super.QueryRowContext(ctx,
-		"SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname = 'public' AND tablename IN ('providers', 'customers', 'users', 'clusters', 'audit_log', 'cluster_health_snapshots', 'configuration_drift', 'upgrade_readiness', 'security_findings', 'remediation_items', 'collector_credentials', 'collector_credential_secrets')").Scan(&nTables)
+		"SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname = 'public' AND tablename IN ('providers', 'customers', 'users', 'clusters', 'audit_log', 'cluster_health_snapshots', 'configuration_drift', 'upgrade_readiness', 'security_findings', 'remediation_items', 'collector_credentials', 'collector_credential_secrets', 'configuration_baselines')").Scan(&nTables)
 	if err != nil {
 		t.Fatalf("schema check: %v", err)
 	}
-	if nTables != 12 {
-		t.Fatalf("expected migrated schema (12 tenant tables), found %d; apply db/migrations 000001-000010 first", nTables)
+	if nTables != 13 {
+		t.Fatalf("expected migrated schema (13 tenant tables), found %d; apply db/migrations 000001-000011 first", nTables)
 	}
 	if _, err := super.ExecContext(ctx, "ALTER ROLE kubeservice_app WITH LOGIN PASSWORD 'testonly'"); err != nil {
 		t.Fatalf("alter kubeservice_app to LOGIN: %v", err)

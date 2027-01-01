@@ -12,8 +12,14 @@ and no collection of Secret contents by default.
 > collection, dashboard health freshness, and projected service-account
 > token rotation without a pod restart (PRs #43–#44). Live Kubernetes
 > verification is still pending, so Phase 4 is **not complete**. The
-> production identity provider remains unselected; drift/upgrade/security
-> analysis and reporting/remediation workflows are not implemented. See
+> production identity provider remains unselected. Phase 5
+> (configuration drift) is implemented for its documented Deployment
+> surface — replicas, container images, labels, and environment variable
+> names (never values) — with versioned tenant-scoped baselines, real
+> comparison against collector snapshots, and finding lifecycle/evidence;
+> acceptance completes when that change is reviewed, CI-passing, and
+> merged. Upgrade/security analysis and reporting/remediation workflows
+> remain unimplemented. See
 > `docs/roadmap/MASTER_IMPLEMENTATION_PLAN.md`.
 
 ## Modules (all mandatory)

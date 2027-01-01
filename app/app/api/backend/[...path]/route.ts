@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
 const clusterIDPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const moduleNames = new Set(["health", "drift", "upgrade", "security", "remediation"]);
+const moduleNames = new Set(["health", "drift", "drift-baselines", "upgrade", "security", "remediation"]);
 
 function allowedApiPath(parts: string[]): string | null {
   if (parts.length === 3 && parts[0] === "api" && parts[1] === "v1" && parts[2] === "me") {
@@ -19,11 +19,26 @@ function allowedApiPath(parts: string[]): string | null {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
   const { path } = await context.params;
-  const apiPath = allowedApiPath(path);
+  return proxy(request, path, "GET");
+}
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ path: string[] }> },
+): Promise<Response> {
+  const { path } = await context.params;
+  if (path[path.length - 1] !== "drift-baselines") {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
+  return proxy(request, path, "POST");
+}
+
+async function proxy(request: Request, parts: string[], method: "GET" | "POST"): Promise<Response> {
+  const apiPath = allowedApiPath(parts);
   if (!apiPath) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
   const token = (await cookies()).get("ksr_access_token")?.value;
@@ -45,10 +60,23 @@ export async function GET(
     return NextResponse.json({ error: "service_unavailable" }, { status: 503 });
   }
 
+  let body: ArrayBuffer | undefined;
+  if (method === "POST") {
+    const boundedBody = await readBoundedBody(request, 1 << 20);
+    if (boundedBody === null) return NextResponse.json({ error: "request_too_large" }, { status: 413 });
+    body = boundedBody;
+  }
+
   let upstream: Response;
   try {
     upstream = await fetch(apiUrl, {
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+        ...(method === "POST" ? { "Content-Type": request.headers.get("Content-Type") || "" } : {}),
+      },
+      ...(body === undefined ? {} : { body }),
       cache: "no-store",
       signal: AbortSignal.timeout(10000),
     });
@@ -63,4 +91,29 @@ export async function GET(
       "Cache-Control": "no-store",
     },
   });
+}
+
+async function readBoundedBody(request: Request, limit: number): Promise<ArrayBuffer | null> {
+  if (!request.body) return new ArrayBuffer(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const buffer = new ArrayBuffer(size);
+  const body = new Uint8Array(buffer);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return buffer;
 }

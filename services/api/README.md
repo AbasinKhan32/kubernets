@@ -49,6 +49,15 @@ tenant-scoped read-only cluster listing).
 - `DELETE /api/v1/clusters/{clusterID}/collector-credentials/{credentialID}` —
   provider-admin only. Revokes the credential immediately; unknown and
   cross-provider resources are indistinguishable.
+- `GET /api/v1/clusters/{id}/drift` — authenticated tenant-scoped drift
+  findings, including status, evidence, and last-seen time.
+- `GET /api/v1/clusters/{id}/drift-baselines` — authenticated tenant-scoped
+  latest baseline revision, or `{"baseline":null}` when none exists.
+- `POST /api/v1/clusters/{id}/drift-baselines` — provider-admin only.
+  Appends an immutable baseline revision. The only supported configuration
+  field is Deployment `spec.replicas`; the API rejects unknown fields,
+  duplicate resources, invalid Kubernetes names, and unsupported severity.
+  Tenant and owner identity come from verified claims and database membership.
 - `POST /api/v1/collector/snapshots` — collector machine-auth route,
   separate from human OIDC. Accepts only a dedicated `ksc_...` bearer
   credential and a bounded schema-versioned JSON snapshot. All tenant and
@@ -63,6 +72,72 @@ and active cluster relationship inside the same transaction used for the
 snapshot insert. The application connection remains the restricted
 `kubeservice_app` role and snapshot persistence uses
 `tenanttx.WithCollectorTx` plus forced RLS.
+
+## Configuration drift (Phase 5 implementation)
+
+The drift evaluator compares collector snapshot Deployments against
+append-only, cluster-owned baseline revisions. It reports missing,
+unexpected, and modified Deployments with expected/observed evidence. A
+subsequent matching snapshot resolves open findings; a later regression
+reopens the stable finding and increments its reopen count. Collection and
+evaluation are committed in the same tenant-scoped transaction; repeated
+snapshot deliveries do not evaluate or increment findings twice, and
+out-of-order snapshots do not replace the latest evaluation. Equal
+collection timestamps are ordered by a server-assigned ingestion sequence
+rather than by random collection IDs.
+
+**Supported surface (Phase 5).** Resource kind: `Deployment` only.
+Compared fields, per baseline Deployment identified by namespace/name:
+
+| Field | Source in snapshot | Compared when baseline contains |
+|---|---|---|
+| `replicas` | `spec.replicas` (desired) | always |
+| `containers[].image` | `spec.template.spec.containers[].image` | `containers` |
+| `containers[].env_names` | `spec.template.spec.containers[].env[].name` — **names only** | that container's `env_names` |
+| `labels` | `metadata.labels` | `labels` |
+
+A field absent from a baseline revision is unmanaged (no findings for it);
+a field present but empty is managed and expects the empty value. This
+keeps replica-only baselines stored before this surface existed valid:
+they continue to compare replicas only. Modified fields produce separate
+findings (`/<field>` finding keys: `replicas`, `images`, `labels`,
+`environment`) sharing the Deployment's severity, so image, label, and
+environment-name changes are individually actionable.
+
+**Sensitive-field exclusions.** Environment variable *values* (inline
+`value` or `valueFrom` Secret/ConfigMap references) are never collected,
+accepted, stored, or compared: the collector does not decode them, the
+snapshot contract has no value field, strict JSON decoding rejects them
+at ingestion and at baseline creation (unknown fields are refused), and
+tests pin this behaviour. Also deliberately excluded: volumes, init and
+ephemeral containers, Secrets, ConfigMaps, all other resource kinds (the
+collector's RBAC and endpoint allowlist are unchanged — it still cannot
+read Secrets), and remediation linkage (Module 5). Container lists are
+normalized deterministically (sorted by name; env names sorted and
+deduplicated) before comparison and evidence generation.
+
+Provider administrators can create a baseline with JSON shaped as:
+
+```json
+{
+  "deployments": [
+    {
+      "namespace": "production", "name": "api", "replicas": 3,
+      "severity": "critical",
+      "containers": [
+        {"name": "main", "image": "registry.example/api:v1.2.3",
+         "env_names": ["LOG_LEVEL", "TZ"]}
+      ],
+      "labels": {"app": "api", "team/name": "payments"}
+    }
+  ]
+}
+```
+
+Only the documented allowlisted fields are accepted. The dashboard can
+append a new revision seeded from the latest collector snapshot
+(replicas, containers, env names, and labels included when the snapshot
+carries them).
 
 ## Authentication (KUB-41 verification + KUB-40 middleware)
 
@@ -184,9 +259,10 @@ is not configured, the server still starts, `/healthz` works, and
 protected routes fail closed with 401.
 
 Not yet implemented: login/token issuance (tokens are verified,
-but there is no login flow), product routes using the `data.write`
-permission, cluster write endpoints, and product behavior for the
-drift, upgrade, security/reliability, and reports/remediation modules.
+but there is no configured production login), product routes using
+the `data.write` permission, cluster write endpoints, general
+configuration drift beyond the Deployment replica baseline, upgrade
+readiness, security/reliability checks, and reports/remediation workflows.
 The collector pipeline is a separate machine-authenticated path; it does
 not reuse OIDC user tokens. A real Kubernetes cluster and an approved
 identity provider are still required for end-to-end operational
@@ -204,7 +280,7 @@ go run ./services/api/cmd/server   # set OIDC_* env for protected routes
 
 PostgreSQL integration tests for `internal/tenanttx` and
 `internal/clusters` run against a real PostgreSQL 16 with
-migrations 000001-000010 applied (see `db/README.md`). Both
+migrations 000001-000011 applied (see `db/README.md`). Both
 suites reseed the same tables, so run the packages serially
 (`-p 1`) when executing them together:
 

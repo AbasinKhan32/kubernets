@@ -132,6 +132,10 @@ if [ "$SKIP_MIGRATIONS" -eq 0 ] && [ "$PG_READY" -eq 1 ]; then
       if [ "$COLLECTOR_SCHEMA" = "yes" ] && [ -f db/migrations/000010_collector_persistence.up.sql ]; then
         psql_admin "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('000010_collector_persistence') ON CONFLICT (version) DO NOTHING;" >/dev/null
       fi
+      DRIFT_SCHEMA="$(psql_admin "SELECT CASE WHEN to_regclass('public.configuration_baselines') IS NOT NULL AND (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'configuration_drift' AND column_name IN ('finding_key', 'baseline_revision', 'expected', 'observed', 'status', 'last_seen_at', 'reopen_count')) = 7 THEN 'yes' ELSE 'no' END;")"
+      if [ "$DRIFT_SCHEMA" = "yes" ] && [ -f db/migrations/000011_configuration_drift.up.sql ]; then
+        psql_admin "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('000011_configuration_drift') ON CONFLICT (version) DO NOTHING;" >/dev/null
+      fi
     fi
     APPLIED=0; SKIPPED=0
     for f in $(ls db/migrations/*.up.sql | sort); do

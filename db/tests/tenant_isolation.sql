@@ -63,6 +63,18 @@ INSERT INTO clusters (id, provider_id, customer_id, name) VALUES
     ('c1111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111', 'a1111111-1111-1111-1111-111111111111', 'cluster-a1'),
     ('c2222222-2222-2222-2222-222222222222', '11111111-1111-1111-1111-111111111111', 'a2222222-2222-2222-2222-222222222222', 'cluster-a2'),
     ('c3333333-3333-3333-3333-333333333333', '22222222-2222-2222-2222-222222222222', 'a3333333-3333-3333-3333-333333333333', 'cluster-b1');
+INSERT INTO configuration_baselines
+    (provider_id, customer_id, cluster_id, revision, desired, created_by_user_id) VALUES
+    ('11111111-1111-1111-1111-111111111111', 'a1111111-1111-1111-1111-111111111111', 'c1111111-1111-1111-1111-111111111111', 1, '{"deployments":[]}', 'b1111111-1111-1111-1111-111111111111'),
+    ('11111111-1111-1111-1111-111111111111', 'a2222222-2222-2222-2222-222222222222', 'c2222222-2222-2222-2222-222222222222', 1, '{"deployments":[]}', 'b1111111-1111-1111-1111-111111111111'),
+    ('22222222-2222-2222-2222-222222222222', 'a3333333-3333-3333-3333-333333333333', 'c3333333-3333-3333-3333-333333333333', 1, '{"deployments":[]}', 'b3333333-3333-3333-3333-333333333333');
+SELECT pg_temp.expect_blocked(
+    $q$INSERT INTO configuration_baselines
+       (provider_id, customer_id, cluster_id, revision, desired, created_by_user_id)
+       VALUES ('11111111-1111-1111-1111-111111111111', 'a2222222-2222-2222-2222-222222222222',
+               'c1111111-1111-1111-1111-111111111111', 2, '{"deployments":[]}',
+               'b1111111-1111-1111-1111-111111111111')$q$,
+    'configuration baseline cannot mismatch cluster customer', false, true);
 INSERT INTO cluster_health_snapshots (provider_id, customer_id, cluster_id, status, summary) VALUES
     ('11111111-1111-1111-1111-111111111111', 'a1111111-1111-1111-1111-111111111111', 'c1111111-1111-1111-1111-111111111111', 'healthy', '{"nodes":1}'),
     ('11111111-1111-1111-1111-111111111111', 'a2222222-2222-2222-2222-222222222222', 'c2222222-2222-2222-2222-222222222222', 'degraded', '{"nodes":2}');
@@ -96,6 +108,9 @@ BEGIN
     IF (SELECT count(*) FROM providers) <> 0 THEN
         RAISE EXCEPTION 'FAIL: unset tenant context must see 0 providers';
     END IF;
+    IF (SELECT count(*) FROM configuration_baselines) <> 0 THEN
+        RAISE EXCEPTION 'FAIL: unset tenant context must see 0 configuration baselines';
+    END IF;
 END $$;
 
 -- 2) Provider P1 context: sees exactly its own rows, never P2's.
@@ -117,6 +132,9 @@ BEGIN
     IF (SELECT count(*) FROM audit_log) <> 1 THEN
         RAISE EXCEPTION 'FAIL: P1 must see exactly 1 audit row';
     END IF;
+    IF (SELECT count(*) FROM configuration_baselines) <> 2 THEN
+        RAISE EXCEPTION 'FAIL: P1 must see both customer baselines';
+    END IF;
     IF (SELECT count(*) FROM cluster_health_snapshots) <> 2
        OR (SELECT count(*) FROM configuration_drift) <> 2
        OR (SELECT count(*) FROM upgrade_readiness) <> 2
@@ -131,6 +149,13 @@ SELECT pg_temp.expect_blocked(
     $q$INSERT INTO clusters (provider_id, customer_id, name)
        VALUES ('22222222-2222-2222-2222-222222222222', 'a3333333-3333-3333-3333-333333333333', 'evil')$q$,
     'cross-tenant INSERT into clusters (RLS WITH CHECK)', false);
+SELECT pg_temp.expect_blocked(
+    $q$INSERT INTO configuration_baselines
+       (provider_id, customer_id, cluster_id, revision, desired, created_by_user_id)
+       VALUES ('22222222-2222-2222-2222-222222222222', 'a3333333-3333-3333-3333-333333333333',
+               'c3333333-3333-3333-3333-333333333333', 2, '{"deployments":[]}',
+               'b3333333-3333-3333-3333-333333333333')$q$,
+    'cross-tenant INSERT into configuration baselines (RLS WITH CHECK)', false);
 
 -- 4) Customer-scoped context (customer a111): only that customer's rows.
 SET LOCAL app.customer_id = 'a1111111-1111-1111-1111-111111111111';
@@ -144,6 +169,9 @@ BEGIN
     END IF;
     IF (SELECT count(*) FROM customers) <> 1 THEN
         RAISE EXCEPTION 'FAIL: customer a111 must see exactly 1 customer row (itself)';
+    END IF;
+    IF (SELECT count(*) FROM configuration_baselines) <> 1 THEN
+        RAISE EXCEPTION 'FAIL: customer a111 must see only its configuration baseline';
     END IF;
     IF (SELECT count(*) FROM cluster_health_snapshots) <> 1
        OR (SELECT count(*) FROM configuration_drift) <> 1
