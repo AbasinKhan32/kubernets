@@ -8,6 +8,7 @@ type Health = {
   name: string;
   status: string;
   updated_at: string;
+  has_snapshot: boolean;
   summary: Record<string, unknown>;
 };
 
@@ -63,12 +64,14 @@ export default function ClusterHealthPage({ params }: { params: Promise<{ id: st
           <>
             <h2>{health.name}</h2>
             <p>Status: <strong>{health.status}</strong></p>
-            <p className="muted">Updated {new Date(health.updated_at).toLocaleString()}</p>
-            {Object.keys(health.summary).length === 0 ? (
-              <p className="muted">No collector snapshot has been recorded yet.</p>
+            {health.has_snapshot ? (
+              <p className="muted">Collected {new Date(health.updated_at).toLocaleString()}</p>
             ) : (
-              <pre>{JSON.stringify(health.summary, null, 2)}</pre>
+              <p className="muted">No collector snapshot has been recorded yet.</p>
             )}
+            {health.has_snapshot ? (
+              <pre>{JSON.stringify(health.summary, null, 2)}</pre>
+            ) : null}
           </>
         ) : null}
       </section>

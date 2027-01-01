@@ -1,10 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { getOidcSettings } from "@/lib/oidc-server";
+import { jwtVerify } from "jose";
+import { getOidcJwks, getOidcSettings } from "@/lib/oidc-server";
 
 type TokenResponse = {
   id_token?: string;
+  access_token?: string;
   expires_in?: number;
 };
 
@@ -62,6 +64,7 @@ export async function GET(request: Request): Promise<NextResponse> {
       headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body: tokenBody,
       cache: "no-store",
+      redirect: "error",
       signal: AbortSignal.timeout(10000),
     });
   } catch {
@@ -75,15 +78,28 @@ export async function GET(request: Request): Promise<NextResponse> {
   } catch {
     return redirectToError(settings, "exchange");
   }
-  if (!tokens.id_token || tokens.id_token.length > 16384 ||
-      !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(tokens.id_token)) {
+  if (typeof tokens.id_token !== "string" || tokens.id_token.length > 16384 ||
+      !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(tokens.id_token) ||
+      typeof tokens.access_token !== "string" || tokens.access_token.length > 16384 ||
+      !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(tokens.access_token)) {
     return redirectToError(settings, "exchange");
   }
   try {
-    const payload = JSON.parse(Buffer.from(tokens.id_token.split(".")[1], "base64url").toString("utf8")) as {
-      nonce?: string;
-    };
-    const actualNonce = Buffer.from(payload.nonce || "");
+    const { payload } = await jwtVerify(tokens.id_token, getOidcJwks(settings), {
+      issuer: settings.issuer,
+      audience: settings.clientId,
+      algorithms: ["RS256", "ES256"],
+      maxTokenAge: "5m",
+    });
+    if ((Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== settings.clientId) ||
+        (payload.azp !== undefined && payload.azp !== settings.clientId)) {
+      return redirectToError(settings, "callback");
+    }
+    if (typeof payload.sub !== "string" || !payload.sub ||
+        typeof payload.nonce !== "string" || payload.nonce.length > 256) {
+      return redirectToError(settings, "callback");
+    }
+    const actualNonce = Buffer.from(payload.nonce);
     const expectedNonce = Buffer.from(savedNonce);
     if (actualNonce.length !== expectedNonce.length || !timingSafeEqual(actualNonce, expectedNonce)) {
       return redirectToError(settings, "callback");
@@ -96,7 +112,7 @@ export async function GET(request: Request): Promise<NextResponse> {
     ? Math.max(1, Math.min(3600, Math.trunc(tokens.expires_in || 300)))
     : 300;
   const response = NextResponse.redirect(new URL("/", settings.appOrigin));
-  response.cookies.set("ksr_id_token", tokens.id_token, {
+  response.cookies.set("ksr_access_token", tokens.access_token, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",

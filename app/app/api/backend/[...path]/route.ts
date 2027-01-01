@@ -26,14 +26,21 @@ export async function GET(
   const apiPath = allowedApiPath(path);
   if (!apiPath) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
-  const token = (await cookies()).get("ksr_id_token")?.value;
+  const token = (await cookies()).get("ksr_access_token")?.value;
   if (!token) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const apiBase = process.env.API_BASE_URL || "http://localhost:8080";
   let apiUrl: URL;
   try {
-    apiUrl = new URL(apiPath, apiBase);
-    if (!["http:", "https:"].includes(apiUrl.protocol)) throw new Error("invalid protocol");
+    const apiBaseUrl = new URL(apiBase);
+    if (!["http:", "https:"].includes(apiBaseUrl.protocol)) throw new Error("invalid protocol");
+    if (process.env.NODE_ENV === "production" && apiBaseUrl.protocol !== "https:") {
+      throw new Error("production API_BASE_URL must use HTTPS");
+    }
+    if (apiBaseUrl.username || apiBaseUrl.password || apiBaseUrl.search || apiBaseUrl.hash) {
+      throw new Error("API_BASE_URL must not contain credentials or query components");
+    }
+    apiUrl = new URL(apiPath, apiBaseUrl);
   } catch {
     return NextResponse.json({ error: "service_unavailable" }, { status: 503 });
   }

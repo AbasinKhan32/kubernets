@@ -38,3 +38,13 @@ historical runs were removed. The current workspace is on
 `feature/oidc-modules-audit`; its changes must be reviewed and merged through
 normal protected PR checks. Linear and Notion were not updated because this
 session has no connected write integration for those systems.
+
+## PR #42 follow-up (2027-01-01)
+
+- PR #42 remains open as a draft against `main`, from the existing
+  `AbasinKhan32/kubernets:feature/oidc-modules-audit` fork branch.
+- The original repository required a maintainer's approval before its fork
+  Actions run can execute. No approval was attempted from this account.
+- PR #42's branch and the `arena/1f56009f-kubernets` remote branch remain
+  intact; no remote refs, history, tags, workflows, or protections were
+  changed during this follow-up.

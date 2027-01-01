@@ -11,11 +11,12 @@ import (
 )
 
 type Response struct {
-	ClusterID string          `json:"cluster_id"`
-	Name      string          `json:"name"`
-	Status    string          `json:"status"`
-	UpdatedAt time.Time       `json:"updated_at"`
-	Summary   json.RawMessage `json:"summary"`
+	ClusterID   string          `json:"cluster_id"`
+	Name        string          `json:"name"`
+	Status      string          `json:"status"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+	HasSnapshot bool            `json:"has_snapshot"`
+	Summary     json.RawMessage `json:"summary"`
 }
 
 func NewHandler(db *sql.DB) http.Handler {
@@ -38,19 +39,24 @@ func NewHandler(db *sql.DB) http.Handler {
 		var response Response
 		err := tenanttx.WithTxReadOnly(r.Context(), db, claims, func(tx *sql.Tx) error {
 			row := tx.QueryRowContext(r.Context(), `
-				SELECT c.id::text, c.name, c.status, c.updated_at,
-				       COALESCE((
-				           SELECT h.summary
-				           FROM cluster_health_snapshots h
-				           WHERE h.cluster_id = c.id
-				           ORDER BY h.collected_at DESC
-				           LIMIT 1
-				       ), '{}'::jsonb)
+				SELECT c.id::text, c.name,
+				       COALESCE(h.status, c.status),
+				       COALESCE(h.collected_at, c.updated_at),
+				       h.id IS NOT NULL,
+				       COALESCE(h.summary, '{}'::jsonb)
 				FROM clusters c
+				LEFT JOIN LATERAL (
+					SELECT id, status, collected_at, summary
+					FROM cluster_health_snapshots
+					WHERE cluster_id = c.id
+					ORDER BY collected_at DESC, id DESC
+					LIMIT 1
+				) h ON true
 				WHERE c.id = $1
 				LIMIT 1`, clusterID)
 			var raw []byte
-			if err := row.Scan(&response.ClusterID, &response.Name, &response.Status, &response.UpdatedAt, &raw); err != nil {
+			if err := row.Scan(&response.ClusterID, &response.Name, &response.Status,
+				&response.UpdatedAt, &response.HasSnapshot, &raw); err != nil {
 				if err == sql.ErrNoRows {
 					return sql.ErrNoRows
 				}

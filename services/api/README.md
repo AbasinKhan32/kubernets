@@ -185,7 +185,7 @@ go run ./services/api/cmd/server   # set OIDC_* env for protected routes
 
 PostgreSQL integration tests for `internal/tenanttx` and
 `internal/clusters` run against a real PostgreSQL 16 with
-migrations 000001-000008 applied (see `db/README.md`). Both
+migrations 000001-000009 applied (see `db/README.md`). Both
 suites reseed the same tables, so run the packages serially
 (`-p 1`) when executing them together:
 

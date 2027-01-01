@@ -3,8 +3,11 @@ package kube
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -69,5 +72,41 @@ func TestSecretCollectionIsForbidden(t *testing.T) {
 func TestNewRejectsBearerTokenOverRemoteHTTP(t *testing.T) {
 	if _, err := New(Config{APIURL: "http://cluster.example", BearerToken: "test-token"}); err == nil {
 		t.Fatal("remote HTTP endpoint unexpectedly accepted")
+	}
+}
+
+func TestTLSRequiresTrustedClusterCA(t *testing.T) {
+	requests := 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		_, _ = w.Write([]byte(`{"items":[]}`))
+	}))
+	defer server.Close()
+
+	untrusted, err := New(Config{APIURL: server.URL, BearerToken: "test-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := untrusted.get(context.Background(), "/api/v1/nodes", &map[string]any{}); err == nil {
+		t.Fatal("untrusted TLS certificate unexpectedly accepted")
+	}
+
+	caPath := filepath.Join(t.TempDir(), "cluster-ca.pem")
+	pemCert := pem.EncodeToMemory(&pem.Block{
+		Type:  "CERTIFICATE",
+		Bytes: server.Certificate().Raw,
+	})
+	if err := os.WriteFile(caPath, pemCert, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	trusted, err := New(Config{APIURL: server.URL, BearerToken: "test-token", CAFile: caPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := trusted.get(context.Background(), "/api/v1/nodes", &map[string]any{}); err != nil {
+		t.Fatalf("trusted test CA rejected: %v", err)
+	}
+	if requests != 1 {
+		t.Fatalf("server received %d verified requests, want 1", requests)
 	}
 }

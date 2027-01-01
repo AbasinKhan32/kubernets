@@ -74,13 +74,19 @@ branch protection. No branch protection was changed.
 - **Files:** `services/api/internal/{auth,authz,tenanttx,clusters}`,
   `db/migrations/000001`–`000008`, existing PostgreSQL integration suites.
 - **Current workspace delta:** migration `000009` adds RLS-protected module
-  storage; module API routes and PKCE/BFF UI scaffolding are added but
-  unmerged. The viewer SELECT-grant defect in the new migration was found and
-  corrected in this branch; expanded local isolation tests pass.
+  storage; module API routes and PKCE/BFF UI scaffolding are in PR #42. The
+  BFF verifies the ID-token signature, issuer, client audience, age, and nonce
+  using the configured issuer JWKS, and sends only the JWT access token to the
+  API, whose configured issuer/audience and DB claim mapping remain the
+  authority. Route-level tests cover invalid signatures/claims, state/nonce
+  failures, token type confusion, PKCE verifier exchange, logout cookie scope,
+  HTTPS-only production endpoints, and allowlisted proxy behavior.
+  Real-PostgreSQL integration tests exercise health/module routes through
+  JWT/RBAC and tenant RLS.
 - **Missing:** owner selection/configuration of the IdP, account and role
   provisioning, an end-to-end login against the selected provider, audit
-  event wiring (KUB-10), production session/revocation policy, and
-  authenticated API integration coverage for the new routes.
+  event wiring (KUB-10), production session/revocation policy, and real
+  provider verification.
 - **Required tests:** Go unit/integration, PostgreSQL migrations/isolation,
   PKCE/state/nonce callback tests, expired/invalid token cases and session
   handling tests.
@@ -95,8 +101,10 @@ branch protection. No branch protection was changed.
 - **Status:** PARTIALLY COMPLETE in current unmerged workspace.
 - **Objective:** provide the first real user journey for login and
   tenant-scoped cluster viewing.
-- **Completed evidence:** dashboard scaffold existed on main; current branch
-  builds a cluster list/detail UI and server-side PKCE callback/proxy routes.
+- **Completed evidence:** dashboard scaffold existed on main; PR #42 builds a
+  cluster list/detail UI and server-side PKCE callback/proxy routes with an
+  access-token-only backend session and an automated local-provider route
+  integration test.
 - **Files:** `app/app/page.tsx`, `app/app/login/`, `app/app/clusters/`,
   `app/app/api/`, `app/lib/oidc-server.ts`.
 - **Missing:** selected IdP config, usable provisioned test account, browser
@@ -115,8 +123,10 @@ branch protection. No branch protection was changed.
   tenant-scoped cluster health.
 - **Completed evidence:** current branch has a Kubernetes HTTP client limited
   to nodes, namespaces, pods, deployments, and events, requires TLS except
-  localhost tests, and has tests that reject Secret paths. The API has
-  health-snapshot schema/read endpoint and UI.
+  localhost tests, rejects Secret paths, and has tests for untrusted and
+  explicitly trusted test CAs. The API health endpoint returns the latest
+  snapshot status/time with an explicit no-snapshot fallback, and its route
+  and tenant boundaries have PostgreSQL integration coverage.
 - **Files:** `services/collector/internal/kube/`, collector command,
   `cluster_health_snapshots`, `services/api/internal/health/`.
 - **Missing:** collector scheduling/registration, safe credential delivery,
@@ -219,8 +229,13 @@ The current branch (not yet pushed at the time of this audit) passed:
 - `go test ./...` using the Go 1.26 container
 - `npm run typecheck` and `npm run build`
 - `npm audit --audit-level=high` (0 vulnerabilities)
+- `npm run test:auth` (production-mode route integration: signed ID-token
+  verification, PKCE/state/nonce, BFF bearer forwarding, HTTPS guards, logout)
 - Local PostgreSQL 16 `db/tests/tenant_isolation.sql` including new module
   record scoping/viewer permission assertions (`tenant_isolation: PASS`)
+- PostgreSQL 16 apply/rollback/re-apply of migrations 000001–000009, followed
+  by tenant isolation and race-enabled Go tenanttx/clusters integration tests
+  (including health/module route authorization and RLS).
 - Compose config resolution, API/frontend live health checks, and Docker API
   image build.
 
