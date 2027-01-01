@@ -108,9 +108,9 @@ custom-claims limitation remains; no token-validation bypass was added.
 - Monorepo scaffold: `app/`, `services/api/`, `services/collector/`,
   `deploy/{helm,docker}/`, `.github/workflows/`, `docs/`, `scripts/`
   (per-area README; minimal Go entrypoints exist from KUB-7).
-- Database on upstream main: migrations 000001–000011. Phase 5 (PR #49)
+- Database on upstream main: migrations 000001–000012. Phase 5 (PR #49)
   added migration 000011 for immutable baselines and drift lifecycle
-  metadata; the Phase 6 change adds migration 000012 for
+  metadata; Phase 6 (PR #52) added migration 000012 for
   upgrade-readiness assessments; all remain subject to tenant RLS.
   See `db/README.md`.
 - Auth: OIDC token verification (KUB-41) + bearer middleware
