@@ -1,11 +1,17 @@
-# app/ — Next.js dashboard (minimal local dev shell)
+# app/ — Next.js dashboard foundation
 
-Current state: **shell only**. A root layout (`app/layout.tsx`), one static
-page (`app/page.tsx`) and global CSS exist so the dev server and production
-build run locally. There is deliberately **no login, no OIDC client flow, no
-API calls and none of the five product modules** — those are Phase 2 work
-(IdP selection in `docs/adr/0001-oidc-identity-provider.md`, awaiting owner
-approval). The page performs no authentication.
+Current state: **OIDC PKCE and dashboard foundation**. Authorization Code +
+PKCE runs through server route handlers. The ID token is used to validate the
+OIDC nonce; only the JWT access token is stored in an HttpOnly, SameSite cookie
+and proxied to the API.
+Copy `app/.env.local.example` to `app/.env.local` to configure OIDC endpoints
+and the matching callback URL. Configure `OIDC_ISSUER` and `OIDC_JWKS_URI` to
+validate the ID token signature, issuer, audience, age, and nonce. The API's
+`OIDC_ISSUER` must match the access token `iss`, and `OIDC_AUDIENCE` must be
+present in its `aud`; the token must also carry the tenant/role claims mapped
+to a provisioned API user. Provider-specific access-token audience and claim
+issuance still require the pending
+ADR-0001 owner decision and external configuration.
 
 ## Run locally
 
@@ -21,8 +27,9 @@ npm install
 npm run dev        # http://localhost:3000
 npm run build      # production build check
 npm run typecheck  # tsc --noEmit
+npm run test:auth  # production-mode OIDC route integration tests (includes build)
 ```
 
-`NEXT_PUBLIC_API_BASE_URL` (in the gitignored `app/.env.local`, default
-`http://localhost:8080`) is where future frontend features will call the API;
-the shell page does not use it yet.
+The server-side BFF uses `API_BASE_URL` (default `http://localhost:8080`).
+OIDC values are server-only variables documented in `.env.local.example`;
+never expose tokens or private configuration through `NEXT_PUBLIC_*`.

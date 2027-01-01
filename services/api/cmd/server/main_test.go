@@ -19,6 +19,30 @@ import (
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/authz"
 )
 
+func TestCORSAllowsConfiguredLocalOrigin(t *testing.T) {
+	t.Setenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000")
+	handler := newHandler(nil, nil)
+
+	preflight := httptest.NewRequest(http.MethodOptions, "/api/v1/clusters", nil)
+	preflight.Header.Set("Origin", "http://localhost:3000")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, preflight)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("preflight status = %d, want 204", rec.Code)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "http://localhost:3000" {
+		t.Fatalf("allow-origin = %q", got)
+	}
+
+	disallowed := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	disallowed.Header.Set("Origin", "https://evil.example")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, disallowed)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("disallowed origin status = %d, want 403", rec.Code)
+	}
+}
+
 // /healthz is infrastructure health for probes and must stay
 // reachable without any identity, even when auth is not
 // configured.

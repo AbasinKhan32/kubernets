@@ -63,6 +63,21 @@ INSERT INTO clusters (id, provider_id, customer_id, name) VALUES
     ('c1111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111', 'a1111111-1111-1111-1111-111111111111', 'cluster-a1'),
     ('c2222222-2222-2222-2222-222222222222', '11111111-1111-1111-1111-111111111111', 'a2222222-2222-2222-2222-222222222222', 'cluster-a2'),
     ('c3333333-3333-3333-3333-333333333333', '22222222-2222-2222-2222-222222222222', 'a3333333-3333-3333-3333-333333333333', 'cluster-b1');
+INSERT INTO cluster_health_snapshots (provider_id, customer_id, cluster_id, status, summary) VALUES
+    ('11111111-1111-1111-1111-111111111111', 'a1111111-1111-1111-1111-111111111111', 'c1111111-1111-1111-1111-111111111111', 'healthy', '{"nodes":1}'),
+    ('11111111-1111-1111-1111-111111111111', 'a2222222-2222-2222-2222-222222222222', 'c2222222-2222-2222-2222-222222222222', 'degraded', '{"nodes":2}');
+INSERT INTO configuration_drift (provider_id, customer_id, cluster_id, resource_kind, resource_name, severity, message) VALUES
+    ('11111111-1111-1111-1111-111111111111', 'a1111111-1111-1111-1111-111111111111', 'c1111111-1111-1111-1111-111111111111', 'Deployment', 'api', 'warning', 'test drift'),
+    ('11111111-1111-1111-1111-111111111111', 'a2222222-2222-2222-2222-222222222222', 'c2222222-2222-2222-2222-222222222222', 'Deployment', 'api', 'warning', 'sibling drift');
+INSERT INTO upgrade_readiness (provider_id, customer_id, cluster_id, target_version, status) VALUES
+    ('11111111-1111-1111-1111-111111111111', 'a1111111-1111-1111-1111-111111111111', 'c1111111-1111-1111-1111-111111111111', '1.30.0', 'ready'),
+    ('11111111-1111-1111-1111-111111111111', 'a2222222-2222-2222-2222-222222222222', 'c2222222-2222-2222-2222-222222222222', '1.30.0', 'blocked');
+INSERT INTO security_findings (provider_id, customer_id, cluster_id, category, severity, title) VALUES
+    ('11111111-1111-1111-1111-111111111111', 'a1111111-1111-1111-1111-111111111111', 'c1111111-1111-1111-1111-111111111111', 'test', 'low', 'test finding'),
+    ('11111111-1111-1111-1111-111111111111', 'a2222222-2222-2222-2222-222222222222', 'c2222222-2222-2222-2222-222222222222', 'test', 'low', 'sibling finding');
+INSERT INTO remediation_items (provider_id, customer_id, cluster_id, title, description, priority) VALUES
+    ('11111111-1111-1111-1111-111111111111', 'a1111111-1111-1111-1111-111111111111', 'c1111111-1111-1111-1111-111111111111', 'test remediation', 'test', 'low'),
+    ('11111111-1111-1111-1111-111111111111', 'a2222222-2222-2222-2222-222222222222', 'c2222222-2222-2222-2222-222222222222', 'sibling remediation', 'test', 'low');
 INSERT INTO audit_log (provider_id, customer_id, actor_user_id, action) VALUES
     ('11111111-1111-1111-1111-111111111111', 'a1111111-1111-1111-1111-111111111111', 'b1111111-1111-1111-1111-111111111111', 'cluster.view'),
     ('22222222-2222-2222-2222-222222222222', 'a3333333-3333-3333-3333-333333333333', 'b3333333-3333-3333-3333-333333333333', 'cluster.view');
@@ -102,6 +117,13 @@ BEGIN
     IF (SELECT count(*) FROM audit_log) <> 1 THEN
         RAISE EXCEPTION 'FAIL: P1 must see exactly 1 audit row';
     END IF;
+    IF (SELECT count(*) FROM cluster_health_snapshots) <> 2
+       OR (SELECT count(*) FROM configuration_drift) <> 2
+       OR (SELECT count(*) FROM upgrade_readiness) <> 2
+       OR (SELECT count(*) FROM security_findings) <> 2
+       OR (SELECT count(*) FROM remediation_items) <> 2 THEN
+        RAISE EXCEPTION 'FAIL: provider must see both customers module records';
+    END IF;
 END $$;
 
 -- 3) Cross-tenant INSERT must be rejected by the WITH CHECK policy (RLS -> 42501).
@@ -122,6 +144,13 @@ BEGIN
     END IF;
     IF (SELECT count(*) FROM customers) <> 1 THEN
         RAISE EXCEPTION 'FAIL: customer a111 must see exactly 1 customer row (itself)';
+    END IF;
+    IF (SELECT count(*) FROM cluster_health_snapshots) <> 1
+       OR (SELECT count(*) FROM configuration_drift) <> 1
+       OR (SELECT count(*) FROM upgrade_readiness) <> 1
+       OR (SELECT count(*) FROM security_findings) <> 1
+       OR (SELECT count(*) FROM remediation_items) <> 1 THEN
+        RAISE EXCEPTION 'FAIL: customer context must see only its own module records';
     END IF;
 END $$;
 
@@ -219,6 +248,20 @@ BEGIN
     END IF;
     IF (SELECT count(*) FROM customers) <> 1 THEN
         RAISE EXCEPTION 'FAIL: viewer must read exactly its own customer row';
+    END IF;
+    IF (SELECT count(*) FROM cluster_health_snapshots) <> 1
+       OR (SELECT count(*) FROM configuration_drift) <> 1
+       OR (SELECT count(*) FROM upgrade_readiness) <> 1
+       OR (SELECT count(*) FROM security_findings) <> 1
+       OR (SELECT count(*) FROM remediation_items) <> 1 THEN
+        RAISE EXCEPTION 'FAIL: viewer must read own module records only';
+    END IF;
+    IF has_table_privilege('kubeservice_viewer', 'cluster_health_snapshots', 'INSERT')
+       OR has_table_privilege('kubeservice_viewer', 'configuration_drift', 'INSERT')
+       OR has_table_privilege('kubeservice_viewer', 'upgrade_readiness', 'INSERT')
+       OR has_table_privilege('kubeservice_viewer', 'security_findings', 'INSERT')
+       OR has_table_privilege('kubeservice_viewer', 'remediation_items', 'INSERT') THEN
+        RAISE EXCEPTION 'FAIL: viewer must not have module write grants';
     END IF;
 END $$;
 SELECT pg_temp.expect_blocked(

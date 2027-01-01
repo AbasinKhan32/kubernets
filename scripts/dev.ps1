@@ -12,8 +12,8 @@
       * Next.js frontend dev server on http://localhost:3000 (host)
 
     On first run it creates a gitignored .env from .env.example with
-    freshly generated LOCAL-ONLY passwords, applies db/migrations
-    000001-000008 as the admin user (tracked in a local-only table
+    freshly generated LOCAL-ONLY passwords, applies pending up migrations
+    as the admin user (tracked in a local-only table
     so re-runs are safe), seeds the emulator, and verifies the
     /healthz and frontend responses.
 
@@ -224,6 +224,8 @@ foreach ($key in @('POSTGRES_PASSWORD', 'KUBESERVICE_APP_PASSWORD')) {
     }
 }
 $appPw = Get-DotEnvValue -Path '.env' -Key 'KUBESERVICE_APP_PASSWORD'
+$postgresHostPort = Get-DotEnvValue -Path '.env' -Key 'POSTGRES_HOST_PORT'
+if ([string]::IsNullOrWhiteSpace($postgresHostPort)) { $postgresHostPort = '55000' }
 
 # ---------------------------------------------------------------------------
 # 3. Docker stack: postgres (+ emulator) always; api+collector unless -HostApi
@@ -266,23 +268,31 @@ function Invoke-Psql([string]$Sql, [switch]$Capture) {
 }
 
 # ---------------------------------------------------------------------------
-# 4. Migrations 000001-000008 as admin (idempotent via a local-only
-#    tracking table; the migration files themselves are unchanged)
+# 4. Migrations as admin (idempotent via a local-only tracking table)
 # ---------------------------------------------------------------------------
 if (!$SkipMigrations -and $pgReady) {
-    Write-Step 'Applying database migrations (000001-000008, admin user, tracked locally)'
+    Write-Step 'Applying pending database migrations (admin user, tracked locally)'
     try {
         Invoke-Psql -Sql 'CREATE TABLE IF NOT EXISTS public.local_dev_schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());' | Out-Null
         $tracked = [int](Invoke-Psql -Capture -Sql 'SELECT count(*) FROM public.local_dev_schema_migrations;')
         $providersExists = (Invoke-Psql -Capture -Sql "SELECT CASE WHEN to_regclass('public.providers') IS NULL THEN 'no' ELSE 'yes' END;")
         $migrationFiles = @(Get-ChildItem -LiteralPath 'db\migrations' -Filter '*.up.sql' | Sort-Object Name)
         if ($tracked -eq 0 -and $providersExists -eq 'yes') {
-            Write-Warn2 'Found an existing schema with no local tracking rows (migrations were probably applied manually per db/README.md). Recording all current migrations as applied; if your schema is only PARTIALLY migrated, reset with .\scripts\stop.ps1 -Volumes and rerun.'
+            $baseline = Invoke-Psql -Capture -Sql "SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.audit_log') AND conname = 'audit_log_actor_user_id_provider_id_fkey' AND confdeltype = 'r') THEN 'yes' ELSE 'no' END;"
+            if ($baseline -ne 'yes') {
+                throw 'Existing database has no migration tracking and does not match the known 000008 schema baseline. Preserving it; inspect db/README.md and migrate or back it up before retrying.'
+            }
+            Write-Warn2 'Found an untracked database matching the verified 000008 baseline. Recording only verified baseline migrations; later migrations will still be applied.'
             foreach ($f in $migrationFiles) {
                 $v = $f.Name -replace '\.up\.sql$', ''
-                Invoke-Psql -Sql "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('$v') ON CONFLICT (version) DO NOTHING;" | Out-Null
+                if ($v -lt '000009') {
+                    Invoke-Psql -Sql "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('$v') ON CONFLICT (version) DO NOTHING;" | Out-Null
+                }
             }
-            $tracked = $migrationFiles.Count
+            $moduleTables = Invoke-Psql -Capture -Sql "SELECT CASE WHEN to_regclass('public.cluster_health_snapshots') IS NOT NULL AND to_regclass('public.configuration_drift') IS NOT NULL AND to_regclass('public.upgrade_readiness') IS NOT NULL AND to_regclass('public.security_findings') IS NOT NULL AND to_regclass('public.remediation_items') IS NOT NULL THEN 'yes' ELSE 'no' END;"
+            if ($moduleTables -eq 'yes' -and ($migrationFiles.Name -contains '000009_module_data.up.sql')) {
+                Invoke-Psql -Sql "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('000009_module_data') ON CONFLICT (version) DO NOTHING;" | Out-Null
+            }
         }
         $applied = 0; $skipped = 0
         foreach ($f in $migrationFiles) {
@@ -450,7 +460,7 @@ New-Item -ItemType Directory -Force -Path $localLogDir | Out-Null
 
 if ($HostApi) {
     Write-Step 'Starting Go API on the host (emulator OIDC) via go run'
-    $env:DATABASE_URL = "postgres://kubeservice_app:$appPw@localhost:5432/kubeservice?sslmode=disable"
+    $env:DATABASE_URL = "postgres://kubeservice_app:$appPw@localhost:$postgresHostPort/kubeservice?sslmode=disable"
     $env:API_PORT = '8080'
     foreach ($k in @('OIDC_ISSUER','OIDC_AUDIENCE','OIDC_JWKS_URL','OIDC_ALLOWED_ALGS')) {
         $v = Get-DotEnvValue -Path '.env.local' -Key $k
@@ -494,7 +504,7 @@ if (Wait-HttpOk -Url 'http://localhost:8080/healthz' -TimeoutSeconds 45) {
 }
 
 # ---------------------------------------------------------------------------
-# 7. Next.js frontend dev server (host; shell only, no login/features yet)
+# 7. Next.js frontend dev server (host; dashboard/OIDC scaffolding)
 # ---------------------------------------------------------------------------
 if (!$SkipFrontend) {
     Write-Step 'Starting Next.js frontend dev server (http://localhost:3000)'
@@ -506,9 +516,26 @@ if (!$SkipFrontend) {
         if ($npmExit -ne 0) { Write-Fatal 'npm install failed in app/ (see output above).' }
         else { Write-Ok 'npm install completed in app/' }
     }
-    if (!(Test-Path -LiteralPath 'app\.env.local')) {
-        Set-Content -LiteralPath 'app\.env.local' -Value 'NEXT_PUBLIC_API_BASE_URL=http://localhost:8080' -Encoding ascii
+    $appEnvPath = Join-Path $repoRoot 'app\.env.local'
+    if (!(Test-Path -LiteralPath $appEnvPath)) {
+        Set-Content -LiteralPath $appEnvPath -Value 'API_BASE_URL=http://localhost:8080' -Encoding ascii
         Write-Ok 'Created app\.env.local (gitignored) pointing the frontend at the local API'
+    } else {
+        $appEnv = [System.IO.File]::ReadAllText($appEnvPath)
+        $hasApiBase = [regex]::IsMatch($appEnv, '(?m)^API_BASE_URL=')
+        $legacyMatches = [regex]::Matches($appEnv, '(?m)^NEXT_PUBLIC_API_BASE_URL=([^\r\n]*)')
+        $updatedAppEnv = [regex]::Replace($appEnv, '(?m)^NEXT_PUBLIC_API_BASE_URL=[^\r\n]*(?:\r?\n|$)', '')
+        if (!$hasApiBase) {
+            $apiBase = 'http://localhost:8080'
+            if ($legacyMatches.Count -gt 0) { $apiBase = $legacyMatches[0].Groups[1].Value }
+            if ($updatedAppEnv.Length -gt 0 -and !$updatedAppEnv.EndsWith("`n")) { $updatedAppEnv += [Environment]::NewLine }
+            $updatedAppEnv += "API_BASE_URL=$apiBase$([Environment]::NewLine)"
+        }
+        if ($updatedAppEnv -cne $appEnv) {
+            $utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
+            [System.IO.File]::WriteAllText($appEnvPath, $updatedAppEnv, $utf8NoBom)
+            Write-Ok 'Updated app\.env.local to use server-only API_BASE_URL; other settings were preserved'
+        }
     }
     if ($script:FatalProblems.Count -eq 0) {
         $feProc = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', 'npm run dev') `
@@ -530,13 +557,13 @@ if (!$SkipFrontend) {
 # ---------------------------------------------------------------------------
 Write-Host ''
 Write-Host 'Local stack summary' -ForegroundColor Cyan
-Write-Host '  Frontend : http://localhost:3000   (dev shell only -- no login/features yet, Phase 2)'
+Write-Host '  Frontend : http://localhost:3000   (dashboard/OIDC scaffolding; provider not configured)'
 Write-Host '  API      : http://localhost:8080/healthz'
 Write-Host '  API auth : ' -NoNewline
 if ($HostApi) { Write-Host 'host go run + emulator OIDC (tokens fail closed: no custom claims -- expected)' }
 else { Write-Host 'Docker, OIDC unset by design (protected routes 401 until a real issuer is configured)' }
 if (!$SkipEmulator) { Write-Host "  Emulator : https://127.0.0.1:$EmulatorPort/__admin/health (localhost only; state resets on stop)" }
-Write-Host '  Postgres : localhost:5432 (admin kubeservice / runtime kubeservice_app; passwords in gitignored .env)'
+Write-Host "  Postgres : localhost:$postgresHostPort (admin kubeservice / runtime kubeservice_app; passwords in gitignored .env)"
 Write-Host ''
 Write-Host 'Stop everything:  .\scripts\stop.ps1' -ForegroundColor Cyan
 Write-Host 'Full guide:       docs\local-development.md' -ForegroundColor Cyan

@@ -103,7 +103,11 @@ jobs:
       - name: Run npm audit if a package.json exists
         run: |
           if [ -f app/package.json ]; then
-            cd app && npm ci --ignore-scripts && npm audit --audit-level=high
+            cd app
+            npm ci --ignore-scripts
+            npm audit --audit-level=high
+            npm run typecheck
+            npm run test:auth
           else
             echo "SKIP: no app/package.json yet (frontend foundation issue will activate this job)."
           fi
@@ -218,10 +222,12 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db/migrations/000006_audit_trigger_id.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000007_audit_visibility.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000008_audit_actor_restrict.up.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.up.sql
       - name: Run tenant-isolation integration test
         run: psql -v ON_ERROR_STOP=1 -f db/tests/tenant_isolation.sql
       - name: Roll back and re-apply cleanly
         run: |
+          psql -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.down.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000008_audit_actor_restrict.down.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000007_audit_visibility.down.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000006_audit_trigger_id.down.sql
@@ -238,6 +244,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db/migrations/000006_audit_trigger_id.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000007_audit_visibility.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000008_audit_actor_restrict.up.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.up.sql
           psql -v ON_ERROR_STOP=1 -f db/tests/tenant_isolation.sql
 
   go-integration:
@@ -276,6 +283,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db/migrations/000006_audit_trigger_id.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000007_audit_visibility.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000008_audit_actor_restrict.up.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.up.sql
       - name: Vet integration tests
         run: |
           set +e

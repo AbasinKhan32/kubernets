@@ -5,12 +5,78 @@ body {
     "Segoe UI",
     Roboto,
     sans-serif;
-  margin: 2rem;
+  margin: 0;
   line-height: 1.5;
+  background: #f6f8fb;
+  color: #172033;
 }
 
 code {
   background: #f0f0f0;
   padding: 0.1rem 0.3rem;
   border-radius: 0.25rem;
+}
+
+.shell {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 2rem;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.topbar h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.button {
+  display: inline-block;
+  border: 1px solid #3156a3;
+  border-radius: 0.4rem;
+  background: #3156a3;
+  color: #fff;
+  padding: 0.6rem 0.9rem;
+  text-decoration: none;
+  cursor: pointer;
+  font: inherit;
+}
+
+.button.secondary {
+  background: #fff;
+  color: #3156a3;
+}
+
+.panel {
+  margin-top: 1.5rem;
+  border: 1px solid #dce3ed;
+  border-radius: 0.6rem;
+  background: #fff;
+  padding: 1.25rem;
+  box-shadow: 0 4px 18px rgb(31 42 68 / 6%);
+}
+
+.muted {
+  color: #667085;
+}
+
+.error {
+  color: #b42318;
+}
+
+.cluster-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.cluster-table th,
+.cluster-table td {
+  padding: 0.75rem;
+  border-bottom: 1px solid #edf0f5;
+  text-align: left;
 }

@@ -16,6 +16,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	_ "github.com/lib/pq"
@@ -23,6 +24,8 @@ import (
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/auth"
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/authz"
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/clusters"
+	"github.com/hamadalikhan8770/kubernets/services/api/internal/health"
+	"github.com/hamadalikhan8770/kubernets/services/api/internal/modules"
 )
 
 func main() {
@@ -123,8 +126,49 @@ func newHandler(verifier *auth.Verifier, db *sql.DB) http.Handler {
 	// with the GET method pattern (which also matches HEAD),
 	// so unsupported methods answer 405.
 	protected.Handle("GET /api/v1/clusters", authz.Require(authz.PermissionReportsRead)(clusters.NewHandler(db)))
+	protected.Handle("GET /api/v1/clusters/{id}/health", authz.Require(authz.PermissionReportsRead)(health.NewHandler(db)))
+	protected.Handle("GET /api/v1/clusters/{id}/drift", authz.Require(authz.PermissionReportsRead)(modules.DriftHandler(db)))
+	protected.Handle("GET /api/v1/clusters/{id}/upgrade", authz.Require(authz.PermissionReportsRead)(modules.UpgradeHandler(db)))
+	protected.Handle("GET /api/v1/clusters/{id}/security", authz.Require(authz.PermissionReportsRead)(modules.SecurityHandler(db)))
+	protected.Handle("GET /api/v1/clusters/{id}/remediation", authz.Require(authz.PermissionReportsRead)(modules.RemediationHandler(db)))
 	mux.Handle("/", auth.Middleware(verifier)(protected))
-	return mux
+	return withCORS(mux)
+}
+
+// withCORS restricts browser callers to explicit origins. The default
+// is local frontend-only; production deployments must set a fixed
+// allowlist rather than use wildcard origins.
+func withCORS(next http.Handler) http.Handler {
+	allowed := map[string]bool{}
+	value := os.Getenv("CORS_ALLOWED_ORIGINS")
+	if strings.TrimSpace(value) == "" {
+		value = "http://localhost:3000"
+	}
+	for _, origin := range strings.Split(value, ",") {
+		origin = strings.TrimSpace(origin)
+		if origin != "" {
+			allowed[origin] = true
+		}
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" {
+			if !allowed[origin] {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // meHandler echoes the verified caller's identity claims. It is

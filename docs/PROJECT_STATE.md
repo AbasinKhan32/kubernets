@@ -1,6 +1,6 @@
 # PROJECT_STATE.md — session recovery / live status
 
-Last updated: 2026-12-31
+Last updated: 2027-01-01
 
 ## Product decision (2026-12-31)
 User approved **START DEVELOPMENT**. Desk research (Notion Market Validation
@@ -11,10 +11,18 @@ validation. Pricing is **provisional** and must not block development
 require explicit user approval.
 
 ## Current milestone
+**Audit correction (2027-01-01): no product module is complete.** The current
+feature branch `feature/oidc-modules-audit` contains unmerged OIDC PKCE/BFF,
+tenant-scoped module schema/API surfaces, and a read-only Kubernetes API client.
+These are foundations only: the IdP is not selected/configured, the collector
+does not persist data, and module detection/report workflows are not complete.
+See `docs/roadmap/MASTER_IMPLEMENTATION_PLAN.md` for audited status and
+acceptance criteria.
+
 **Repository and engineering foundation: COMPLETE** (KUB-5 scaffold → KUB-6 CI/protection → KUB-7 Docker/Helm → KUB-8 tenant schema → KUB-37/KUB-38/KUB-39 security corrections).
 **Authentication and multi-tenancy foundations: COMPLETE** (KUB-41 JWT/JWKS → KUB-40 middleware → KUB-43 tenant context → KUB-44 connection identity → KUB-42 RBAC → KUB-45 evaluation → KUB-47 hardening; branch protection completed under KUB-46). **KUB-9 (parent epic) is PARKED** in Linear (Todo, unstarted, unassigned; sub-issues proceed as separately approved phases). **Phase 1 (KUB-49): COMPLETE** — server PostgreSQL pool from `DATABASE_URL` (fail-closed 503 degradation, no privileged fallback) + first tenant-scoped read-only route `GET /api/v1/clusters` (`reports.read` + `tenanttx.WithTxReadOnly`, one fixed static SELECT with no bind parameters or request-controlled interpolation, real PostgreSQL 16 integration tests in the required CI job).
-**Phase 2 readiness (authentication foundation): ADR-0001 proposed and documentation-reviewed 2027-01-01, Linear KUB-50 (Backlog, unassigned, parent KUB-9)** — recommends Clerk (managed IdP; JWT-template custom claims `provider_id`/`role`/`customer_id` from backend-writable `public_metadata`) so a real user can log in and access `GET /api/v1/clusters` with the existing verifier unchanged. Review corrections: Clerk Hobby excludes production MFA (Pro $20/mo billed annually is the production floor once MFA is mandatory for `provider_admin`/`provider_operator`); JWT-template tokens are not session-bound (logout/revocation does not invalidate already-issued tokens before `exp`; ≤60s freshness is a conditional bound at the 60s default lifetime, not a guarantee); Cognito Essentials ($0 ≤10,000 direct/social MAU incl. TOTP MFA, Lambda runtime claims) documented as fallback — recommendation retained for Clerk Pro on security/complexity, pending owner decision; **awaiting owner approval — no implementation started, no code changed**. See `docs/adr/0001-oidc-identity-provider.md` §5A.
-**Local development setup: COMPLETE (zero-cost, Windows 11)** — one-command `scripts/dev.ps1` brings up PostgreSQL 16 + Go API (Docker, fail-closed) + collector groundwork + AWS Emulator (localhost-only, seeded Cognito pool) + minimal Next.js shell; full guide in `docs/local-development.md`. Recorded emulator limitation: Cognito PreTokenGeneration V2_0 custom claims are dropped upstream (aws/aws-emulator#324), so emulator tokens lack `provider_id`/`role`/`customer_id` and fail closed — local auth proof uses signed-fixture Go tests + real-PG16 integration tests; no verification bypass added, no application code changed.
+**Phase 2 readiness (identity provider): ADR-0001 proposed and documentation-reviewed 2027-01-01, KUB-50 (Backlog, unassigned, parent KUB-9)** — recommends Clerk Pro subject to owner approval; Cognito Essentials is documented as a zero-invoice-cost alternative. MFA requirements, custom-claim lifecycle, and already-issued-token revocation limits are recorded in ADR-0001 §5A. Provider selection and production setup remain unapproved. The current feature branch has generic OIDC PKCE/BFF scaffolding only; it is not evidence of an approved or working production login.
+**Local development setup:** the one-command Windows stack is available (`scripts/dev.ps1`); the stack was started in this session with PostgreSQL 16, API, collector, AWS emulator, and frontend. PostgreSQL host port defaults to 55000 to avoid the observed 5432 conflict and is configurable. AWS CLI is unavailable in this environment, so Cognito seeding did not run. The emulator's documented custom-claims limitation remains; no token-validation bypass was added.
 
 ## Issue status
 | Issue | Title | Status |
@@ -35,15 +43,16 @@ require explicit user approval.
 | KUB-46 | Add PostgreSQL CI jobs to main branch protection required checks | Done — PR #28 merged (26e9401) recording the audit and the then-blocked state (agent token 403 on protection APIs; no blind write attempted). The repo owner then added both PostgreSQL contexts in the GitHub UI; independently re-verified 2026-12-31 via the GitHub branch API: `main` protected=true, protection.enabled=true, eight required contexts present (`Structure check`, `Secret scan (gitleaks)`, `Go vulnerability scan (govulncheck)`, `Node dependency audit (npm audit)`, `Docker build (api + collector)`, `Helm lint + template (collector chart)`, `DB migrations + tenant isolation`, `Go integration tests (PostgreSQL tenant context)`), both PG check-runs associated with the GitHub Actions app (15368) and green on main@26e9401678b775001e19827c5206d52c0fb539fa (run 53041184513). Linear KUB-46 closed Done with this evidence. All eight contexts must remain required — do not remove, rename, or weaken. Note: `Node dependency audit` conditionally skips when no `package.json` exists; a green skipped job is not an executed npm audit. Bypass posture: at the 2026-12-31 audit the branch API summary reported `enforcement_level: non_admins`; the latest snapshot (re-checked 2026-12-31 via `GET /branches/main`) reports `enforcement_level: everyone` — required checks now bind everyone per the summary field, with the same eight contexts and GitHub Actions app association intact. The dedicated protection subresource (`GET /branches/main/protection/enforce_admins`) still returns 403 to the agent token, so the full administrator-enforcement setting was NOT independently inspected via that endpoint; the summary field and per-check app IDs are the evidence. Controlling UI setting: Settings → Branches → `main` rule → 'Do not allow bypassing the above settings' (left unchanged) |
 | KUB-49 | Phase 1: database integration + authenticated read-only GET /api/v1/clusters | Done — PR #31 merged (02cb713); run 53044917542 all 8 jobs pass incl. real-PG16 clusters integration tests through the full JWT+RBAC chain (provider-wide visibility, customer-viewer confinement, cross-tenant isolation, rejected unsupported methods (405; HEAD matches the GET pattern), fail-closed identity mismatch). Server pool wired from `DATABASE_URL` (`kubeservice_app` DSN) with fail-closed 503 degradation and no privileged fallback; `GET /api/v1/clusters` behind `reports.read` via `tenanttx.WithTxReadOnly` with one fixed static SELECT (no bind parameters, no request-controlled interpolation), deterministic order, empty tenant → `[]`, nullable fields as null. Documented PG GUC limitation preserved verbatim — no arbitrary-SQL/SQL-injection-resistance claims. Parent KUB-9 remains parked; frontend/collector/write endpoints/deployment out of scope and not started |
 | KUB-50 | Phase 2: OIDC identity provider + real login for GET /api/v1/clusters (ADR-0001) | Backlog (created 2027-01-01; readiness/decision only — ADR-0001 recommends Clerk via JWT-template custom claims, implementation awaiting owner approval; no code started. Documentation review 2027-01-01: Clerk Hobby has no production MFA (Pro $20/mo billed annually required before production `provider_admin`/`provider_operator` accounts; MFA mandatory for those roles — passkey/TOTP preferred, SMS not sole factor); JWT-template tokens are not session-bound (already-issued tokens valid until `exp` despite logout/session revocation; ≤60s staleness only a conditional bound at the 60s default lifetime, not a Clerk guarantee); `public_metadata` is frontend-readable/backend-writable only (identifiers only, no secrets); Cognito Essentials compared as zero-budget fallback ($0 ≤10,000 direct/social MAU incl. TOTP MFA, V2_0 Lambda runtime claims + AWS complexity) — Clerk Pro recommendation retained pending owner answers to ADR §9) |
-| Local dev setup | Zero-cost Windows 11 one-command local stack (no Linear issue named) | Done — `scripts/dev.ps1`/`stop.ps1` (+ `dev.sh`/`stop.sh`): PostgreSQL 16 + Go API (Docker, fail-closed; `-HostApi` optional) + collector groundwork + AWS Emulator (localhost-only profile, self-built image, seeded Cognito pool/client/dev user, telemetry off) + minimal Next.js shell in `app/` (layout + static page only; no login/features — Phase 2 unchanged). Migrations auto-applied with local tracking; passwords generated into gitignored `.env`. **Recorded limitation:** emulator drops Cognito PreTokenGeneration V2_0 custom claims (aws/aws-emulator#324) → emulator tokens lack `provider_id`/`role`/`customer_id` and the API correctly fails closed; local auth proof = signed-fixture Go unit tests + real-PG16 integration tests, never a bypass. No auth/application code changed. Full guide: `docs/local-development.md`. **Hardening follow-up:** explicit-index `New-LocalPassword` fix + CI PowerShell parse/password tests, localhost-only published ports for PostgreSQL/API, CI validation of both Compose configurations (dummy env), `dev.sh` Cognito pool-ID fallback corrected with parsing tests |
+| Local dev setup | Zero-cost Windows 11 one-command local stack (no Linear issue named) | Done — `scripts/dev.ps1`/`stop.ps1` (+ `dev.sh`/`stop.sh`): PostgreSQL 16 + Go API (Docker, fail-closed; `-HostApi` optional) + collector groundwork + AWS Emulator (localhost-only profile, self-built image; Cognito seeding requires AWS CLI) + Next.js dashboard and generic OIDC PKCE/BFF scaffolding. Provider is not selected/configured, so sign-in is not a working product flow. Migrations auto-applied with local tracking; passwords generated into gitignored `.env`. **Recorded limitation:** emulator drops Cognito PreTokenGeneration V2_0 custom claims (aws/aws-emulator#324) → emulator tokens lack `provider_id`/`role`/`customer_id` and the API correctly fails closed; local auth proof = signed-fixture Go unit tests + real-PG16 integration tests, never a bypass. Full guide: `docs/local-development.md`. **Hardening follow-up:** explicit-index `New-LocalPassword` fix + CI PowerShell parse/password tests, localhost-only published ports for PostgreSQL/API, CI validation of both Compose configurations (dummy env), `dev.sh` Cognito pool-ID fallback corrected with parsing tests |
 
 ## What exists now
 - Monorepo scaffold: `app/`, `services/api/`, `services/collector/`,
   `deploy/{helm,docker}/`, `.github/workflows/`, `docs/`, `scripts/`
   (per-area README; minimal Go entrypoints exist from KUB-7).
-- Database: `db/migrations/` (000001–000008) + `db/tests/tenant_isolation.sql`
-  (KUB-8, hardened by KUB-37/38/39) — tenant schema with forced RLS,
-  append-only audit, DB-level viewer role; see `db/README.md`.
+- Database: `db/migrations/` (000001–000009) + `db/tests/tenant_isolation.sql`
+  (KUB-8, hardened by KUB-37/38/39; 000009 is unmerged branch work) — tenant
+  schema with forced RLS, append-only audit, DB-level viewer role, and
+  tenant-scoped module storage; see `db/README.md`.
 - Auth: OIDC token verification (KUB-41) + bearer middleware
   (KUB-40, incl. duplicate-Authorization rejection) + PostgreSQL
   tenant context from verified claims (KUB-43, PR #18:
@@ -58,7 +67,7 @@ require explicit user approval.
   `/healthz` public); API server pool wired from `DATABASE_URL`
   with fail-closed 503 degradation and first DB-backed route
   `GET /api/v1/clusters` (KUB-49, PR #31: `reports.read` +
-  `tenanttx.WithTxReadOnly`); login not implemented.
+  `tenanttx.WithTxReadOnly`); production IdP login is not configured.
   `/healthz` is unauthenticated groundwork only.
 - Root docs: `AGENTS.md`, `MASTER_AGENT_PROMPT.md`, `SECURITY.md`,
   `README.md`, `.gitignore`, `.env.example`.
@@ -87,23 +96,31 @@ Completed:
   `kubeservice_app` DSN assertions, no services started; PR #36).
   Zero-cost local development setup: one-command Windows startup
   (`scripts/dev.ps1`) bringing up PostgreSQL + API + collector +
-  AWS Emulator (seeded) + minimal Next.js shell, with tracked
-  migrations and health verification; emulator custom-claims
+  AWS Emulator + Next.js app, with tracked migrations and health
+  verification; Cognito seeding requires AWS CLI and can be skipped.
+  The emulator custom-claims
   limitation documented (see `docs/local-development.md`).
 
-Not built yet:
-- Frontend application (Next.js/TS dashboard) — `app/` has a minimal
-  local dev shell only (root layout + one static page; no login, no
-  API calls, no dashboard modules). Real frontend is Phase 2.
-- OIDC login flow (none implemented), audit wiring (KUB-10).
-  (Token verification, bearer middleware, tenant context,
-  connection identity, and RBAC enforcement are done.)
-- Real Kubernetes collector (read-only, KUB-11) — the collector binary
-  is groundwork only and performs no cluster access.
-- The five functional product modules (multi-cluster health, drift
-  detection, upgrade readiness, security/reliability checks, customer
-  reports & remediation) — none implemented yet.
-- Production deployment — not started; requires explicit approval.
+Current feature branch (not yet merged):
+- Frontend has cluster list/detail UI and server-side PKCE callback/session
+  scaffolding. It requires selected-provider environment configuration and
+  lacks real-provider E2E validation.
+- `000009_module_data` adds tenant RLS storage for health, drift, upgrade,
+  security, and remediation. Authenticated read endpoints exist; the viewer
+  role has read-only table grants. These are storage/API foundations only.
+- Collector can GET nodes, namespaces, pods, deployments, and events over TLS
+  (no Secret endpoint), but only prints snapshots. It does not persist data,
+  schedule collection, or deploy cluster RBAC.
+
+Not built / still blocked:
+- Production identity provider configuration, user/role provisioning,
+  account lifecycle, and end-to-end sign-in (ADR-0001 decision pending).
+- Collector persistence, scheduling, cluster onboarding, least-privilege
+  Kubernetes manifests, retries, and real disposable-cluster verification.
+- Module 1 aggregation from fresh collector data; Modules 2–4 detection
+  algorithms; Module 5 report generation and remediation lifecycle.
+- KUB-10 audit wiring, production observability/backup/restore, and deployment.
+- Production deployment remains unstarted and requires explicit approval.
 
 ## Commands
 ```bash
