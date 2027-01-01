@@ -42,6 +42,27 @@ tenant-scoped read-only cluster listing).
   request-controlled SQL interpolation — inside a read-only
   tenant transaction; see the tenant-context limitation below
   before relying on it.
+- `POST /api/v1/clusters/{clusterID}/collector-credentials` —
+  provider-admin only. Issues a random cluster-scoped machine credential
+  for an active cluster and returns its raw value once. Default lifetime
+  is 90 days; callers may request a shorter/longer expiry up to one year.
+- `DELETE /api/v1/clusters/{clusterID}/collector-credentials/{credentialID}` —
+  provider-admin only. Revokes the credential immediately; unknown and
+  cross-provider resources are indistinguishable.
+- `POST /api/v1/collector/snapshots` — collector machine-auth route,
+  separate from human OIDC. Accepts only a dedicated `ksc_...` bearer
+  credential and a bounded schema-versioned JSON snapshot. All tenant and
+  cluster scope comes from the credential's database record. Identical
+  retries return 204 without a second row; reuse of a collection ID with
+  different content returns 409. It derives health status server-side.
+
+Machine credentials use `ksc_<credential UUID>.<base64url 256-bit secret>`.
+Only the SHA-256 digest is stored; the API does not expose a credential
+read/list endpoint. Credential authentication checks expiry, revocation,
+and active cluster relationship inside the same transaction used for the
+snapshot insert. The application connection remains the restricted
+`kubeservice_app` role and snapshot persistence uses
+`tenanttx.WithCollectorTx` plus forced RLS.
 
 ## Authentication (KUB-41 verification + KUB-40 middleware)
 
@@ -163,15 +184,13 @@ is not configured, the server still starts, `/healthz` works, and
 protected routes fail closed with 401.
 
 Not yet implemented: login/token issuance (tokens are verified,
-but there is no login flow), product routes using the
-`provider.administer` / `data.write` permissions, cluster write
-endpoints, and the remaining product modules.
-`GET /api/v1/clusters` is the first database-backed route: the
-server opens a PostgreSQL pool from `DATABASE_URL` and the
-handler reads existing cluster records through
-`internal/tenanttx`. No cluster access yet: nothing here
-connects to Kubernetes itself (the collector-to-cluster
-connection is not implemented).
+but there is no login flow), product routes using the `data.write`
+permission, cluster write endpoints, and product behavior for the
+drift, upgrade, security/reliability, and reports/remediation modules.
+The collector pipeline is a separate machine-authenticated path; it does
+not reuse OIDC user tokens. A real Kubernetes cluster and an approved
+identity provider are still required for end-to-end operational
+verification and provider-admin credential provisioning, respectively.
 
 ## Develop / test
 
@@ -185,7 +204,7 @@ go run ./services/api/cmd/server   # set OIDC_* env for protected routes
 
 PostgreSQL integration tests for `internal/tenanttx` and
 `internal/clusters` run against a real PostgreSQL 16 with
-migrations 000001-000009 applied (see `db/README.md`). Both
+migrations 000001-000010 applied (see `db/README.md`). Both
 suites reseed the same tables, so run the packages serially
 (`-p 1`) when executing them together:
 

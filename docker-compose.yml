@@ -1,5 +1,5 @@
 # Local development only (KUB-7). Dashboard service joins when the
-# frontend foundation lands; until then: postgres + api + collector.
+# frontend foundation lands; collector is opt-in via its profile.
 #
 # Credential model (KUB-44): POSTGRES_USER/password below are the
 # ADMIN/bootstrap credentials — migrations and local setup only.
@@ -51,8 +51,31 @@ services:
       postgres:
         condition: service_healthy
   collector:
+    profiles: ["collector"]
     build:
       context: .
       dockerfile: services/collector/Dockerfile
     environment:
-      COLLECTOR_MODE: groundwork
+      KUBERNETES_API_URL: "${KUBERNETES_API_URL:-}"
+      KUBERNETES_TOKEN_FILE: /run/secrets/kubernetes_token
+      KUBERNETES_CA_FILE: /run/secrets/kubernetes_ca
+      KUBESERVICE_API_URL: http://api:8080
+      KUBESERVICE_ALLOW_INSECURE_HTTP: "true"
+      KUBESERVICE_COLLECTOR_TOKEN_FILE: /run/secrets/kubeservice_credential
+      COLLECTOR_INTERVAL: "${COLLECTOR_INTERVAL:-5m}"
+      COLLECTOR_TIMEOUT: "${COLLECTOR_TIMEOUT:-4m}"
+      COLLECTOR_VERSION: "${COLLECTOR_VERSION:-dev}"
+    secrets:
+      - kubernetes_token
+      - kubernetes_ca
+      - kubeservice_credential
+    depends_on:
+      - api
+
+secrets:
+  kubernetes_token:
+    file: "${COLLECTOR_KUBERNETES_TOKEN_FILE:-.local/collector/kubernetes-token}"
+  kubernetes_ca:
+    file: "${COLLECTOR_KUBERNETES_CA_FILE:-.local/collector/kubernetes-ca.crt}"
+  kubeservice_credential:
+    file: "${COLLECTOR_SERVICE_CREDENTIAL_FILE:-.local/collector/kubeservice-credential}"

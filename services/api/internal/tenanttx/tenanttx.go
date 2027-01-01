@@ -81,10 +81,11 @@ import (
 
 // Fail-closed sentinel errors returned before any work runs.
 var (
-	ErrInvalidClaims       = errors.New("tenanttx: invalid or missing verified claims")
-	ErrIdentityMismatch    = errors.New("tenanttx: verified identity does not match provisioned user")
-	ErrUntrustedConnection = errors.New("tenanttx: pool connection is not the restricted kubeservice_app role")
-	ErrContextTampered     = errors.New("tenanttx: tenant context GUCs changed during transaction")
+	ErrInvalidClaims              = errors.New("tenanttx: invalid or missing verified claims")
+	ErrIdentityMismatch           = errors.New("tenanttx: verified identity does not match provisioned user")
+	ErrUntrustedConnection        = errors.New("tenanttx: pool connection is not the restricted kubeservice_app role")
+	ErrContextTampered            = errors.New("tenanttx: tenant context GUCs changed during transaction")
+	ErrInvalidCollectorCredential = errors.New("tenanttx: collector credential is invalid or inactive")
 )
 
 // appRole is the only database role accepted for the application
@@ -144,6 +145,86 @@ func WithTx(ctx context.Context, db *sql.DB, claims *auth.Claims, fn func(*sql.T
 // GUC. Prefer this variant for every handler that only reads.
 func WithTxReadOnly(ctx context.Context, db *sql.DB, claims *auth.Claims, fn func(*sql.Tx) error) error {
 	return withTx(ctx, db, claims, true, fn)
+}
+
+type CollectorScope struct {
+	ProviderID string
+	CustomerID string
+	ClusterID  string
+}
+
+// WithCollectorTx authenticates a cluster-scoped machine credential inside
+// the same transaction that writes its snapshot. The database function
+// returns only the credential's server-owned tenant scope and locks the
+// credential row until commit, so revocation cannot race a write.
+func WithCollectorTx(ctx context.Context, db *sql.DB, credentialID string, secretHash []byte, fn func(*sql.Tx, CollectorScope) error) error {
+	if db == nil {
+		return errors.New("tenanttx: nil *sql.DB")
+	}
+	if fn == nil {
+		return errors.New("tenanttx: nil collector work function")
+	}
+	if _, ok := parseUUID(strings.TrimSpace(credentialID)); !ok || len(secretHash) != 32 {
+		return ErrInvalidCollectorCredential
+	}
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("tenanttx: begin collector transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	if err := verifyAppConnection(ctx, tx); err != nil {
+		return err
+	}
+	var scope CollectorScope
+	err = tx.QueryRowContext(ctx,
+		`SELECT provider_id::text, customer_id::text, cluster_id::text
+		 FROM authenticate_collector_credential($1, $2)`,
+		strings.TrimSpace(credentialID), secretHash,
+	).Scan(&scope.ProviderID, &scope.CustomerID, &scope.ClusterID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrInvalidCollectorCredential
+	}
+	if err != nil {
+		return fmt.Errorf("tenanttx: authenticate collector credential: %w", err)
+	}
+
+	providerID, providerOK := parseUUID(scope.ProviderID)
+	customerID, customerOK := parseUUID(scope.CustomerID)
+	clusterID, clusterOK := parseUUID(scope.ClusterID)
+	if !providerOK || !customerOK || !clusterOK {
+		return ErrInvalidCollectorCredential
+	}
+	scope = CollectorScope{ProviderID: providerID, CustomerID: customerID, ClusterID: clusterID}
+	tc := tenantContext{providerID: providerID, customerID: customerID, role: "collector"}
+	if err := tc.apply(ctx, tx); err != nil {
+		return err
+	}
+
+	var active bool
+	if err := tx.QueryRowContext(ctx,
+		`SELECT EXISTS (
+			SELECT 1 FROM clusters
+			WHERE id = $1 AND provider_id = $2 AND customer_id = $3 AND status = 'active'
+		)`,
+		clusterID, providerID, customerID,
+	).Scan(&active); err != nil {
+		return fmt.Errorf("tenanttx: verify collector cluster: %w", err)
+	}
+	if !active {
+		return ErrInvalidCollectorCredential
+	}
+	if err := fn(tx, scope); err != nil {
+		return err
+	}
+	if err := verifyContextUnchanged(ctx, tx, tc); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("tenanttx: commit collector transaction: %w", err)
+	}
+	return nil
 }
 
 func withTx(ctx context.Context, db *sql.DB, claims *auth.Claims, readOnly bool, fn func(*sql.Tx) error) error {

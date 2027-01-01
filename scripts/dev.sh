@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-command local development startup (Linux/macOS; Windows users
 # should use scripts/dev.ps1). Zero cost: PostgreSQL + Go API +
-# collector (groundwork) + AWS Emulator in Docker, Next.js dev
+# opt-in collector profile + AWS Emulator in Docker, Next.js dev
 # server on the host. See docs/local-development.md for the full
 # guide, the emulator custom-claims limitation (aws/aws-emulator
 # #324) and the safe auth testing strategy.
@@ -127,6 +127,10 @@ if [ "$SKIP_MIGRATIONS" -eq 0 ] && [ "$PG_READY" -eq 1 ]; then
       MODULE_TABLES="$(psql_admin "SELECT CASE WHEN to_regclass('public.cluster_health_snapshots') IS NOT NULL AND to_regclass('public.configuration_drift') IS NOT NULL AND to_regclass('public.upgrade_readiness') IS NOT NULL AND to_regclass('public.security_findings') IS NOT NULL AND to_regclass('public.remediation_items') IS NOT NULL THEN 'yes' ELSE 'no' END;")"
       if [ "$MODULE_TABLES" = "yes" ] && [ -f db/migrations/000009_module_data.up.sql ]; then
         psql_admin "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('000009_module_data') ON CONFLICT (version) DO NOTHING;" >/dev/null
+      fi
+      COLLECTOR_SCHEMA="$(psql_admin "SELECT CASE WHEN to_regclass('public.collector_credentials') IS NOT NULL AND to_regclass('public.collector_credential_secrets') IS NOT NULL AND (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'cluster_health_snapshots' AND column_name IN ('collection_id', 'schema_version', 'collector_version')) = 3 AND EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = 'authenticate_collector_credential') THEN 'yes' ELSE 'no' END;")"
+      if [ "$COLLECTOR_SCHEMA" = "yes" ] && [ -f db/migrations/000010_collector_persistence.up.sql ]; then
+        psql_admin "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('000010_collector_persistence') ON CONFLICT (version) DO NOTHING;" >/dev/null
       fi
     fi
     APPLIED=0; SKIPPED=0

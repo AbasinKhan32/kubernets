@@ -1,20 +1,22 @@
 # KubeService Report — Master Implementation Plan
 
-Audit snapshot: 2027-01-01. Remote baseline: `main` at `f9fcc6e`
-(PR #41). The current workspace has additional unmerged changes on
-`feature/oidc-modules-audit`; these are explicitly identified below and are
-not counted as delivered to GitHub or production.
+Audit snapshot: 2027-01-01. Phase 4 execution baseline: `main` at
+`defa9b625c605ef53290f7129883abac5a3b98fc` (PR #42 merged). The current
+workspace contains the Phase 4 implementation on
+`phase-4/collector-persistence`. It is not merged or production-deployed;
+live disposable-cluster verification remains pending.
 
 ## Status summary
 
-The public repository contains completed engineering, database, token
-verification, authorization, tenant transaction, CI, and local-development
-foundations. It does **not** contain a production user login, a functioning
-collector-to-database pipeline, or complete product modules. The current
-workspace adds early API/UI/schema/collector surfaces, but those do not meet
-module acceptance criteria yet. Production readiness is **BLOCKED** by the
-unselected identity-provider decision, absent real Kubernetes test cluster,
-unfinished module behavior, and unconfigured production infrastructure.
+The repository contains completed engineering, database, token verification,
+authorization, tenant transaction, CI, and local-development foundations.
+The current Phase 4 worktree now implements the collector-to-database health
+pipeline and passes local validation, but is not merged and has not been
+verified against a live Kubernetes cluster. It does **not** contain a
+production user login or complete product modules. Production readiness is
+**BLOCKED** by the unselected identity-provider decision, pending live-cluster
+verification, unfinished later-module behavior, and unconfigured production
+infrastructure.
 
 Evidence checked: latest `origin/main`, PRs #1–#41 (all merged), no open PRs
 or issues returned by `gh`, available remote branches, latest Actions runs
@@ -118,27 +120,38 @@ branch protection. No branch protection was changed.
 
 ### Phase 4 — Read-only collector and Module 1: cluster health
 
-- **Status:** PARTIALLY COMPLETE in current unmerged workspace.
+- **Status:** IMPLEMENTED IN WORKTREE; local validation passed; NOT COMPLETE
+  pending live disposable-cluster verification.
 - **Objective:** collect operational health safely and render current,
   tenant-scoped cluster health.
-- **Completed evidence:** current branch has a Kubernetes HTTP client limited
-  to nodes, namespaces, pods, deployments, and events, requires TLS except
-  localhost tests, rejects Secret paths, and has tests for untrusted and
-  explicitly trusted test CAs. The API health endpoint returns the latest
-  snapshot status/time with an explicit no-snapshot fallback, and its route
-  and tenant boundaries have PostgreSQL integration coverage.
-- **Files:** `services/collector/internal/kube/`, collector command,
-  `cluster_health_snapshots`, `services/api/internal/health/`.
-- **Missing:** collector scheduling/registration, safe credential delivery,
-  retries/backoff and idempotence, API/database persistence, cluster health
-  aggregation, RBAC manifests/Helm permissions, version/connection handling,
-  and real disposable-cluster tests. Collector currently prints a snapshot;
-  it does not persist or transmit it.
-- **Required tests:** collector fixture tests, timeout/permission/TLS tests,
-  RBAC permission tests, Kubernetes integration test, tenant-scoped API tests.
-- **Dependencies:** secure cluster onboarding/credential design.
-- **Acceptance:** repeatable read-only collection reaches storage and health
-  status is derived from fresh data; no Secret endpoints or writes. Not met.
+- **Completed evidence:** branch implements a read-only Kubernetes client for
+  nodes, namespaces, pods, deployments, and events; credential issuance and
+  revocation; digest-only machine credentials; authenticated, tenant-derived
+  snapshot ingestion; idempotent PostgreSQL persistence under forced RLS;
+  scheduled collection with bounded retries and graceful shutdown; and
+  snapshot freshness in the health API/dashboard. Helm RBAC is limited to
+  `get`/`list` on the collected resource types and uses externally created
+  Secrets. Local Go unit/race/integration, PostgreSQL, frontend, Docker,
+  Helm, Compose, structure, and vulnerability checks passed.
+- **Files:** migration `000010`, `services/api/internal/collector/`,
+  collector contract/delivery/runner packages, health API/UI, collector Helm
+  chart, Compose configuration, CI, and associated documentation/tests.
+- **Missing:** an authorized live disposable-cluster run from collection
+  through the dashboard. The current context is `kind-aegis-test`; no deploy
+  was made without confirmation. GitHub Actions results are also pending
+  publication and completion; local checks are not reported as CI passes.
+- **Required tests:** completed locally: PostgreSQL 16 apply/rollback/reapply
+  and tenant isolation; Go vet, unit, race, and PostgreSQL integration suites;
+  govulncheck; frontend typecheck/build/auth flow; Docker builds; Helm
+  lint/render; Compose validation; PowerShell and structure checks. Still
+  required: authorized live-cluster verification and green required GitHub
+  checks.
+- **Dependencies:** authorization to use the current kind test context (or a
+  separately approved disposable cluster). The human OIDC provider decision
+  remains pending and is not made by this phase.
+- **Acceptance:** local collector/API/PostgreSQL/dashboard integration is
+  verified; the real-cluster criterion is not. Do not mark Phase 4 complete
+  or start dependent Module 2 work until the live-cluster check passes.
 
 ### Phase 5 — Module 2: configuration drift
 
@@ -220,7 +233,7 @@ branch protection. No branch protection was changed.
 - **Acceptance:** verified release candidate, every required check green,
   operational recovery evidence, and owner-approved deployment. Not met.
 
-## Current workspace validation record
+## Prior workspace validation record (pre-Phase 4)
 
 The current branch (not yet pushed at the time of this audit) passed:
 
@@ -239,16 +252,36 @@ The current branch (not yet pushed at the time of this audit) passed:
 - Compose config resolution, API/frontend live health checks, and Docker API
   image build.
 
-Not verified in this environment: `govulncheck`, Helm, live Kubernetes
+Not verified during that earlier audit: `govulncheck`, Helm, live Kubernetes
 collection, browser sign-in with a real IdP, end-to-end frontend tests,
 production deployment, or current GitHub branch-protection API state.
+
+## Phase 4 execution validation (2027-01-01)
+
+The `phase-4/collector-persistence` worktree passed:
+
+- `go vet ./...`, `go test ./...`, `go test -race ./...`, and
+  `go test -p 1 -tags=integration ./services/api/internal/tenanttx
+  ./services/api/internal/clusters` against PostgreSQL 16.
+- PostgreSQL 16 application of migrations `000001`–`000010`, full rollback,
+  re-application, and `db/tests/tenant_isolation.sql` on a fresh isolated
+  database.
+- `govulncheck ./...` (no vulnerabilities found).
+- `npm run typecheck` and `npm run test:auth` (includes production build).
+- API and collector Docker builds; Helm lint and disabled/enabled renders;
+  Compose base and collector-profile configuration; repository structure and
+  Windows PowerShell validation; `git diff --check`.
+
+Not verified: a live collector run against Kubernetes. The active context is
+`kind-aegis-test`, but a deployment was not authorized; this remains a Phase
+4 acceptance blocker. GitHub Actions have not completed for this branch and
+must be checked separately after publication.
 
 ## Execution order and work not to skip
 
 Complete and publish a phase only after its acceptance tests pass. Do not mark
-the current database/API/UI/collector stubs as complete modules. First close
-the current identity/provider and storage/API test gaps; then implement and
-validate collector persistence and Module 1; proceed through Modules 2–5 in
-order; finish deployment/operations only after product behavior and explicit
-approval. Keep `main` protected and use independent PRs where a phase is
+the current database/API/UI/collector surfaces as complete product modules.
+Phase 4's local acceptance checks pass, but its live-cluster criterion remains
+pending; do not advance to Phase 5 until that verification is authorized and
+passes. Keep `main` protected and use independent PRs where a phase is
 independently verifiable.

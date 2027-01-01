@@ -4,7 +4,7 @@ Run the entire KubeService Report stack on your own Windows 11 PC with **no AWS
 account, no paid services and no production credentials**. This guide is the
 source of truth for local startup; `scripts/dev.ps1` automates it.
 
-> **What this is:** PostgreSQL 16 + Go API + collector (groundwork) + AWS
+> **What this is:** PostgreSQL 16 + Go API + an opt-in collector profile + AWS
 > Emulator + Next.js cluster UI and generic OIDC PKCE/server-session
 > scaffolding. **What this is not:** a configured login or complete product
 > module. The provider/claims setup still awaits ADR-0001 owner approval, and
@@ -21,12 +21,12 @@ Go API (Docker) ─┴─► PostgreSQL 16     localhost:${POSTGRES_HOST_PORT:-5
                                          runtime: kubeservice_app (RLS-restricted)
 AWS Emulator (Docker, profile) ── Cognito pool/client/user seeded locally
   https://127.0.0.1:9297  (127.0.0.1 only, telemetry off, 2 GiB cap, in-memory)
-Collector (Docker) — groundwork mode by default; optional TLS read-only Kubernetes API client.
+Collector (Docker, opt-in profile) — read-only Kubernetes collection and authenticated snapshot delivery.
 ```
 
 | Piece | Where defined | Notes |
 |---|---|---|
-| PostgreSQL + API + collector | `docker-compose.yml` | API runs fail-closed without `OIDC_*`; host PostgreSQL port defaults to 55000 |
+| PostgreSQL + API + collector | `docker-compose.yml` | Collector requires `--profile collector` and three external secret files; host PostgreSQL port defaults to 55000 |
 | AWS Emulator service | `compose.local.yml` (profile `emulator`) | Localhost-published only; image built from `deploy/docker/aws-emulator/Dockerfile` |
 | Frontend | `app/` (Next.js, `package.json`) | Cluster UI and server-side PKCE/BFF scaffolding; requires provider config |
 | Startup/stop automation | `scripts/dev.ps1`, `scripts/stop.ps1` (Windows); `scripts/dev.sh`, `scripts/stop.sh` (Linux/macOS) | See below |
@@ -74,7 +74,7 @@ From the repository root in PowerShell:
 .\scripts\dev.ps1
 ```
 
-First run takes a few minutes (it builds the API/collector/emulator images;
+First run takes a few minutes (it builds the API/emulator images;
 the emulator image downloads its RPM once). Later runs reuse cached images.
 The script:
 
@@ -84,12 +84,13 @@ The script:
    local-only passwords** for `POSTGRES_PASSWORD` (admin) and
    `KUBESERVICE_APP_PASSWORD` (runtime) — alphanumeric, so they are always
    safe inside the connection URL. Existing values are never overwritten.
-3. Starts Docker services: PostgreSQL, API, collector, and the AWS Emulator
+3. Starts Docker services: PostgreSQL, API, and the AWS Emulator
    (compose profile `emulator`) via `docker-compose.yml` + `compose.local.yml`.
 4. Applies every pending `*.up.sql` migration as the admin user, tracked in a
    local-only `local_dev_schema_migrations` table so re-runs are safe. An
    existing untracked database is accepted only when it matches the verified
-   `000008` baseline; migrations newer than that baseline are still applied.
+   `000008` baseline; migrations newer than that baseline (including 000009
+   and 000010 when absent) are still applied.
    The migrations themselves are not generally idempotent.
 5. Waits for the emulator health endpoint, then seeds a local Cognito pool
    (`kubeservice-local`), app client (`kubeservice-local-api`,
@@ -114,6 +115,7 @@ Linux/macOS equivalent: `./scripts/dev.sh` (add `--host-api` for host mode).
 ```powershell
 # .env with real local passwords first (see .env.example), then:
 docker compose -f docker-compose.yml -f compose.local.yml --profile emulator up -d --build
+# Collector is separate and opt-in; see §7 before enabling its profile.
 # migrations: prefer .\scripts\dev.ps1 (tracked); manual ordered application
 # as admin is documented in db/README.md
 cd app; npm install; npm run dev
@@ -218,7 +220,8 @@ Safe local auth testing strategy instead:
    exercising the real verifier/middleware/RBAC chain. Run:
    `go test ./services/api/...` (full CI suite: `go test ./...` from repo root).
 2. **Go integration tests against real PostgreSQL 16** (build tag
-   `integration`): JWT → RBAC → `tenanttx.WithTxReadOnly` → RLS end to end.
+   `integration`): JWT → RBAC → tenant RLS plus collector credential issuance,
+   revocation/expiry, snapshot persistence, and idempotent retry.
    They need a migrated database and a **superuser** DSN for seeding, run
    packages serially (`-p 1`), and are the exact tests CI runs:
    ```powershell
@@ -314,6 +317,39 @@ instead and no store import happens. Host mode needs Go installed (see §1).
 - The optional Windows CA import (§5) trusts only the local emulator's
   self-signed CA, only for your user profile, and is removable.
 
+### Optional collector profile
+
+The regular startup intentionally does not launch a collector. For a real
+cluster test, obtain a dedicated least-privilege Kubernetes token and its CA,
+then create a cluster-scoped KubeService credential through the
+provider-admin endpoint after configuring an approved issuer and provisioned
+admin identity. The local AWS emulator cannot issue the required tenant
+claims, and must not be used to bypass that authorization.
+
+Store the three values as files, not command-line arguments or committed
+Compose values:
+
+```powershell
+New-Item -ItemType Directory -Force .local\collector | Out-Null
+# Place the Kubernetes token, trusted CA certificate, and one-time-issued
+# KubeService credential in the three paths configured in .env.example.
+docker compose --profile collector up -d --build collector
+```
+
+Compose mounts those paths as read-only secrets. The collector's local HTTP
+exception is limited to the internal `api` Compose service; production
+collector-to-API and all Kubernetes API connections require TLS. Never use
+an administrator kubeconfig token. The collector's actual installed
+ClusterRole is limited to `get`/`list` on nodes, namespaces, pods,
+deployments, and events.
+
+Because the Compose collector runs outside Kubernetes, set
+`KUBERNETES_API_URL` in `.env` to a Kubernetes API HTTPS origin reachable from
+the collector container. Do not use the in-cluster-only
+`https://kubernetes.default.svc` address. The server certificate must match
+the configured hostname, and any private CA must be supplied through the
+configured CA file; the collector does not disable TLS verification.
+
 ## 8. Troubleshooting
 
 | Symptom | Likely cause | Fix |
@@ -327,6 +363,7 @@ instead and no store import happens. Host mode needs Go installed (see §1).
 | Host-mode/Docker token gets 403 or 401 | **Expected** locally | Emulator tokens lack custom claims (§4) — fail-closed is correct |
 | Migration failed / schema partial | DB volume from a manual/partial apply | `.\scripts\stop.ps1 -Volumes` then rerun `dev.ps1` (clean slate) |
 | API works but `/api/v1/clusters` → 503 | Migrations not applied to the `kubeservice` DB | Rerun `dev.ps1` without `-SkipMigrations`; check `docker compose logs api` |
+| Collector exits immediately | Missing/invalid token files, missing API URL, or OIDC/admin credential not provisioned | Leave collector stopped unless all three external secret files and the Kubernetes endpoint are configured; inspect `docker compose --profile collector logs collector` |
 | `npm install` fails | Network/proxy or stale `node_modules` | Delete `app\node_modules`, rerun; check `npm ping` |
 | `go` refuses to build (`go.mod` requires go >= 1.26) | Old Go toolchain | Install current Go from https://go.dev/dl/ |
 
@@ -335,8 +372,11 @@ instead and no store import happens. Host mode needs Go installed (see §1).
 - No production identity provider configuration, account provisioning, or
   working user login. The generic PKCE/BFF code is not provider acceptance or
   proof of sign-in. The local emulator drops custom claims and must fail closed.
-- The collector is not wired to persist snapshots; module APIs/tables do not
-  implement collection, detection algorithms, reports, or remediation writes.
+- Collector persistence and the health snapshot path are implemented and
+  covered by PostgreSQL integration tests. A live disposable Kubernetes
+  cluster is still needed to verify installed RBAC and real collection.
+  Module APIs/tables do not implement drift/upgrade/security detection,
+  reports, or remediation workflows.
 - No production deployment or production configuration.
 
 ## 10. File reference
