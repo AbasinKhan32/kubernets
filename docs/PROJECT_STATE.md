@@ -44,9 +44,10 @@ complete. Automated tests use deterministic snapshots and PostgreSQL; no
 Kubernetes context or cluster was used. Independent diff review found and
 verified fixes for equal-timestamp snapshot ordering and cluster/customer
 baseline consistency. Draft PR #48 is open against upstream `main` from
-`AbasinKhan32:phase-5/configuration-drift` at `c166b670`; all nine jobs in CI
-run `53165311989` passed. The PR remains unmerged and Phase 5 remains in
-progress because the supported configuration surface is deliberately bounded.
+`AbasinKhan32:phase-5/configuration-drift`; implementation commit `c166b670`
+and status commit `70f5b80` are on the branch. All nine jobs in latest CI run
+`53165564830` passed. The PR remains unmerged and Phase 5 remains in progress
+because the supported configuration surface is deliberately bounded.
 
 **Repository and engineering foundation: COMPLETE** (KUB-5 scaffold → KUB-6 CI/protection → KUB-7 Docker/Helm → KUB-8 tenant schema → KUB-37/KUB-38/KUB-39 security corrections).
 **Authentication and multi-tenancy foundations: COMPLETE** (KUB-41 JWT/JWKS → KUB-40 middleware → KUB-43 tenant context → KUB-44 connection identity → KUB-42 RBAC → KUB-45 evaluation → KUB-47 hardening; branch protection completed under KUB-46). **KUB-9 (parent epic) is PARKED** in Linear (Todo, unstarted, unassigned; sub-issues proceed as separately approved phases). **Phase 1 (KUB-49): COMPLETE** — server PostgreSQL pool from `DATABASE_URL` (fail-closed 503 degradation, no privileged fallback) + first tenant-scoped read-only route `GET /api/v1/clusters` (`reports.read` + `tenanttx.WithTxReadOnly`, one fixed static SELECT with no bind parameters or request-controlled interpolation, real PostgreSQL 16 integration tests in the required CI job).

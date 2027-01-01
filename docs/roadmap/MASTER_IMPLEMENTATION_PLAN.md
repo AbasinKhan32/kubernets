@@ -197,7 +197,7 @@ branch-protection settings were changed.
   passed. Independent diff review found two correctness issues; both are
   fixed and the reviewer confirmed no remaining concrete concerns. The full
   migration-chain rollback passed in CI. Draft PR #48 is open against upstream
-  `main`; CI run 53165311989 passed all nine jobs. The PR is unmerged and
+  `main`; latest CI run 53165564830 passed all nine jobs. The PR is unmerged and
   Phase 5 remains in progress.
 - **Missing for full acceptance:** expand the reviewed supported configuration
   surface and complete security/sensitive-field coverage; obtain passing CI,
