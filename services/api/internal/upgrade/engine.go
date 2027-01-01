@@ -37,11 +37,11 @@ type KubeletInput struct {
 // minor), and the snapshot collection time used as the evaluation
 // instant so results are reproducible for a given snapshot.
 type Input struct {
-	CurrentVersion   string
-	Kubelets         []KubeletInput
-	RequestedTarget  string
-	EvaluatedAt      time.Time
-	CollectionID     string
+	CurrentVersion  string
+	Kubelets        []KubeletInput
+	RequestedTarget string
+	EvaluatedAt     time.Time
+	CollectionID    string
 }
 
 // Evidence is the structured, stored explanation behind an
@@ -50,33 +50,33 @@ type Input struct {
 // the data needed to verify them, so they are never silently
 // assumed to pass.
 type Evidence struct {
-	EvaluatedAt           time.Time  `json:"evaluated_at"`
-	SnapshotCollectedAt   time.Time  `json:"snapshot_collected_at"`
-	CollectionID          string     `json:"collection_id,omitempty"`
-	CurrentMinor          string     `json:"current_minor,omitempty"`
-	CurrentStatus         string     `json:"current_status,omitempty"`
-	TargetMinor           string     `json:"target_minor,omitempty"`
-	TargetStatus          string     `json:"target_status,omitempty"`
-	KubeletNodeCount      int        `json:"kubelet_node_count"`
-	KubeletVersionsKnown  int        `json:"kubelet_versions_known"`
-	KubeletMinorVersions  []string   `json:"kubelet_minor_versions"`
-	DatasetVersion        string     `json:"dataset_version"`
-	DatasetRetrievedAt    time.Time  `json:"dataset_retrieved_at"`
-	DatasetReviewBy       time.Time  `json:"dataset_review_by"`
-	UnverifiedPrerequisites []string `json:"unverified_prerequisites"`
-	Limitations           []string   `json:"limitations"`
-	Sources               []Source   `json:"sources"`
+	EvaluatedAt             time.Time `json:"evaluated_at"`
+	SnapshotCollectedAt     time.Time `json:"snapshot_collected_at"`
+	CollectionID            string    `json:"collection_id,omitempty"`
+	CurrentMinor            string    `json:"current_minor,omitempty"`
+	CurrentStatus           string    `json:"current_status,omitempty"`
+	TargetMinor             string    `json:"target_minor,omitempty"`
+	TargetStatus            string    `json:"target_status,omitempty"`
+	KubeletNodeCount        int       `json:"kubelet_node_count"`
+	KubeletVersionsKnown    int       `json:"kubelet_versions_known"`
+	KubeletMinorVersions    []string  `json:"kubelet_minor_versions"`
+	DatasetVersion          string    `json:"dataset_version"`
+	DatasetRetrievedAt      time.Time `json:"dataset_retrieved_at"`
+	DatasetReviewBy         time.Time `json:"dataset_review_by"`
+	UnverifiedPrerequisites []string  `json:"unverified_prerequisites"`
+	Limitations             []string  `json:"limitations"`
+	Sources                 []Source  `json:"sources"`
 }
 
 // Assessment is the deterministic result for one snapshot and
 // candidate target.
 type Assessment struct {
-	Status         string   `json:"status"`
-	CurrentVersion string   `json:"current_version"`
-	TargetVersion  string   `json:"target_version"`
+	Status         string    `json:"status"`
+	CurrentVersion string    `json:"current_version"`
+	TargetVersion  string    `json:"target_version"`
 	Findings       []Finding `json:"findings"`
-	Evidence       Evidence `json:"evidence"`
-	DatasetVersion string   `json:"dataset_version"`
+	Evidence       Evidence  `json:"evidence"`
+	DatasetVersion string    `json:"dataset_version"`
 }
 
 var unverifiedPrerequisites = []string{

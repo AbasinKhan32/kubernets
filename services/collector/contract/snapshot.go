@@ -52,20 +52,20 @@ func IsValidVersionString(value string) bool {
 }
 
 type Snapshot struct {
-	SchemaVersion    int          `json:"schema_version"`
-	CollectionID     string       `json:"collection_id"`
-	CollectedAt      time.Time    `json:"collected_at"`
-	CollectorVersion string       `json:"collector_version"`
+	SchemaVersion    int       `json:"schema_version"`
+	CollectionID     string    `json:"collection_id"`
+	CollectedAt      time.Time `json:"collected_at"`
+	CollectorVersion string    `json:"collector_version"`
 	// ServerVersion is the kube-apiserver gitVersion reported by
 	// the cluster's /version endpoint (empty when the collector
 	// could not read it; upgrade readiness is then not assessed
 	// for this snapshot). Additive within schema version 1:
 	// snapshots from older collectors simply omit it.
-	ServerVersion string `json:"server_version,omitempty"`
-	Nodes         []Node `json:"nodes"`
-	Pods             []Pod        `json:"pods"`
-	Deployments      []Deployment `json:"deployments"`
-	Events           []Event      `json:"events"`
+	ServerVersion string       `json:"server_version,omitempty"`
+	Nodes         []Node       `json:"nodes"`
+	Pods          []Pod        `json:"pods"`
+	Deployments   []Deployment `json:"deployments"`
+	Events        []Event      `json:"events"`
 }
 
 type Node struct {

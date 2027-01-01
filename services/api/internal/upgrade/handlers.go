@@ -28,10 +28,10 @@ const (
 )
 
 var (
-	errClusterNotFound  = errors.New("cluster not found in tenant scope")
-	errNoSnapshot       = errors.New("cluster has no collected snapshot")
-	errNoServerVersion  = errors.New("latest snapshot has no API server version")
-	errStoredSnapshot   = errors.New("stored snapshot cannot be decoded")
+	errClusterNotFound = errors.New("cluster not found in tenant scope")
+	errNoSnapshot      = errors.New("cluster has no collected snapshot")
+	errNoServerVersion = errors.New("latest snapshot has no API server version")
+	errStoredSnapshot  = errors.New("stored snapshot cannot be decoded")
 )
 
 // EvaluateRequest is the optional manual-evaluation body. An
