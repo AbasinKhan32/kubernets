@@ -136,11 +136,14 @@ const provider = createServer(async (request, response) => {
   }));
 });
 
-const api = createServer((request, response) => {
+const api = createServer(async (request, response) => {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
   apiRequests.push({
     method: request.method,
     url: request.url,
     authorization: request.headers.authorization,
+    body: Buffer.concat(chunks).toString("utf8"),
   });
   response.writeHead(200, { "Content-Type": "application/json" });
   response.end(JSON.stringify({ user: "test" }));
@@ -347,6 +350,29 @@ try {
   assert.equal(proxyResponse.status, 200);
   assert.equal(apiRequests.at(-1).url, "/api/v1/me");
   assert.equal(apiRequests.at(-1).authorization, `Bearer ${accessToken}`);
+  const driftBaselineProxy = await fetch(`${appOrigin}/api/backend/api/v1/clusters/10000000-0000-4000-8000-000000000001/drift-baselines`, {
+    method: "POST",
+    headers: {
+      Cookie: `ksr_access_token=${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ deployments: [] }),
+  });
+  assert.equal(driftBaselineProxy.status, 200);
+  assert.equal(apiRequests.at(-1).method, "POST");
+  assert.equal(apiRequests.at(-1).url, "/api/v1/clusters/10000000-0000-4000-8000-000000000001/drift-baselines");
+  assert.equal(apiRequests.at(-1).body, JSON.stringify({ deployments: [] }));
+  const requestsBeforeDisallowedPost = apiRequests.length;
+  const disallowedPost = await fetch(`${appOrigin}/api/backend/api/v1/admin`, {
+    method: "POST",
+    headers: {
+      Cookie: `ksr_access_token=${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: "{}",
+  });
+  assert.equal(disallowedPost.status, 404);
+  assert.equal(apiRequests.length, requestsBeforeDisallowedPost, "disallowed POST paths must not reach the API");
   const configuredApiBase = process.env.API_BASE_URL;
   process.env.API_BASE_URL = `http://127.0.0.1:${apiPort}`;
   const requestsBeforeInsecureApi = apiRequests.length;
@@ -372,7 +398,7 @@ try {
     headers: { Cookie: `ksr_access_token=${accessToken}` },
   });
   assert.equal(allowlistedOnly.status, 404);
-  assert.equal(apiRequests.length, 1, "disallowed BFF paths must not reach the API");
+  assert.equal(apiRequests.length, requestsBeforeDisallowedPost, "disallowed BFF paths must not reach the API");
 
   const logout = await fetch(`${appOrigin}/api/auth/logout`, {
     method: "POST",
@@ -392,7 +418,7 @@ try {
 
   const unauthenticatedProxy = await fetch(`${appOrigin}/api/backend/api/v1/me`);
   assert.equal(unauthenticatedProxy.status, 401);
-  assert.equal(apiRequests.length, 1, "unauthenticated proxy request must not reach the API");
+  assert.equal(apiRequests.length, requestsBeforeDisallowedPost, "unauthenticated proxy request must not reach the API");
   console.log("OIDC PKCE, state/nonce, API access-token exchange, BFF proxy, and logout tests: PASS");
 } finally {
   if (nextServer?.listening) await close(nextServer);

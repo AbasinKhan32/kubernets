@@ -1,13 +1,20 @@
 # Phase 4 — Collector Persistence and Scheduling: Execution Specification
 
-Status: IMPLEMENTED IN WORKTREE; LOCAL VALIDATION PASSED; LIVE DISPOSABLE-CLUSTER VERIFICATION PENDING
+Status: IMPLEMENTATION MERGED (PR #43; token rotation fix PR #44); SOFTWARE VALIDATION PASSED; LIVE DISPOSABLE-CLUSTER VERIFICATION NOT VERIFIED
 Baseline: original repository main at `defa9b625c605ef53290f7129883abac5a3b98fc` (PR #42 merged)
-Execution branch: `phase-4/collector-persistence`
+Implementation delivery: historical branch `phase-4/collector-persistence`, PR #43
 Scope: deliver one secure, end-to-end vertical slice from a read-only Kubernetes collector to tenant-scoped PostgreSQL health snapshots and the existing dashboard.
 
-The current local Kubernetes context is `kind-aegis-test`. No workload was deployed because authorization to use that cluster for this test was not confirmed. Do not mark Phase 4 complete until an explicitly authorized disposable-cluster run verifies collection through the dashboard.
+An earlier audit found the local Kubernetes context set to `kind-aegis-test`,
+but no workload was deployed because authorization was not confirmed. That
+historical context is not evidence of the current kubeconfig state. Do not
+deploy to it. Phase 4 remains incomplete until a safely isolated, explicitly
+authorized disposable-cluster run verifies collection through the dashboard.
 
-This specification is an engineering task contract, not evidence that the feature is implemented. Keep the master roadmap accurate until every acceptance test passes.
+This document records the Phase 4 engineering contract and implementation
+scope. The collector software is merged and locally/CI tested; the live
+cluster criterion remains NOT VERIFIED. See the master roadmap for current
+phase progression and evidence.
 
 ## Product outcome
 

@@ -12,34 +12,50 @@ require explicit user approval.
 
 ## Current milestone
 **Phase 4 status (2027-01-01): implementation and token-rotation fix merged;
-live-cluster verification remains pending.** PR #43 (`474a6ae`) merged the
+live-cluster verification remains NOT VERIFIED.** PR #43 (`474a6ae`) merged the
 read-only collector, cluster-scoped credentials, tenant-derived PostgreSQL
 snapshot ingestion, idempotent delivery/scheduling, and health freshness in
 the API/dashboard. PR #44 (`01efdcd`) fixed projected service-account token
 rotation by rereading the token file for every Kubernetes API request. PR #45
 (`798c9bca`) synchronized the roadmap; PR #46 (`727f414`) refreshed project
-status. All nine jobs in PR #46's CI run (`53158450450`) passed. Phase 4 is
-not production-deployed. No live-cluster verification was authorized.
-ADR-0001 remains Proposed and awaits owner approval; Modules 2–5 remain
-incomplete.
+status; PR #47 (`28931e0`) corrected collector documentation and status. PR
+#47 merged after all nine CI jobs passed. Phase 4 is not production-deployed.
+No live-cluster verification was authorized.
+ADR-0001 remains Proposed and awaits owner approval.
 See `docs/roadmap/MASTER_IMPLEMENTATION_PLAN.md` for evidence and acceptance
 criteria.
 
-**GitHub state after PR #46:** upstream `main` is
-`727f4148145d8e4ecbc5d30e1a641fb96d2c5635`; fork `main` is
-`798c9bca52afdfc10fdacfdbcbc28b3fc5818309`, one commit behind and an
-ancestor. PR #46's nine CI jobs passed. The upstream branch listing reports
+**GitHub state after PR #47:** upstream `main` is
+`28931e0f0a5b56262caabfd019752fd215924fdd`; fork `main` is
+`798c9bca52afdfc10fdacfdbcbc28b3fc5818309`, an ancestor and behind upstream.
+PR #47's nine CI jobs passed. The upstream branch listing reports
 `main` as protected. This audit could not retrieve the live required-check
 list (REST returned 404; GraphQL exposed no branch-protection rule nodes).
 The eight required-check names remain documented from the earlier
 owner-verified KUB-46 record; no branch-protection settings were changed.
+
+**Current Phase 5 work:** branch `phase-5/configuration-drift` is based on
+the verified upstream `main` above. The implementation adds versioned
+tenant-scoped Deployment replica baselines, snapshot comparison, finding
+evidence/lifecycle, and dashboard visibility. This is intentionally limited
+to `Deployment.spec.replicas`; broader configuration fields and resource
+kinds are not implemented, so Phase 5 and the product module are not marked
+complete. Automated tests use deterministic snapshots and PostgreSQL; no
+Kubernetes context or cluster was used. Independent diff review found and
+verified fixes for equal-timestamp snapshot ordering and cluster/customer
+baseline consistency. PR/CI status is recorded after the branch is published.
 
 **Repository and engineering foundation: COMPLETE** (KUB-5 scaffold → KUB-6 CI/protection → KUB-7 Docker/Helm → KUB-8 tenant schema → KUB-37/KUB-38/KUB-39 security corrections).
 **Authentication and multi-tenancy foundations: COMPLETE** (KUB-41 JWT/JWKS → KUB-40 middleware → KUB-43 tenant context → KUB-44 connection identity → KUB-42 RBAC → KUB-45 evaluation → KUB-47 hardening; branch protection completed under KUB-46). **KUB-9 (parent epic) is PARKED** in Linear (Todo, unstarted, unassigned; sub-issues proceed as separately approved phases). **Phase 1 (KUB-49): COMPLETE** — server PostgreSQL pool from `DATABASE_URL` (fail-closed 503 degradation, no privileged fallback) + first tenant-scoped read-only route `GET /api/v1/clusters` (`reports.read` + `tenanttx.WithTxReadOnly`, one fixed static SELECT with no bind parameters or request-controlled interpolation, real PostgreSQL 16 integration tests in the required CI job).
 **Phase 2 readiness (identity provider): ADR-0001 proposed and documentation-reviewed 2027-01-01, KUB-50 (Backlog, unassigned, parent KUB-9)** — recommends Clerk Pro subject to owner approval; Cognito Essentials is documented as a zero-invoice-cost alternative. MFA requirements, custom-claim lifecycle, and already-issued-token revocation limits are recorded in ADR-0001 §5A. Provider selection and production setup remain unapproved. Main includes
 the generic OIDC PKCE/BFF scaffolding merged in PR #42; it is not evidence of
 an approved or working production login.
-**Local development setup:** the one-command Windows stack is available (`scripts/dev.ps1`); the stack was started in this session with PostgreSQL 16, API, collector, AWS emulator, and frontend. PostgreSQL host port defaults to 55000 to avoid the observed 5432 conflict and is configurable. AWS CLI is unavailable in this environment, so Cognito seeding did not run. The emulator's documented custom-claims limitation remains; no token-validation bypass was added.
+**Local development setup:** the documented one-command Windows stack is
+available in `scripts/dev.ps1`; no claim is made here that those containers
+are currently running. PostgreSQL host port defaults to 55000 to avoid the
+observed 5432 conflict and is configurable. Earlier local startup did not
+seed Cognito because AWS CLI was unavailable. The emulator's documented
+custom-claims limitation remains; no token-validation bypass was added.
 
 ## Issue status
 | Issue | Title | Status |
@@ -66,9 +82,9 @@ an approved or working production login.
 - Monorepo scaffold: `app/`, `services/api/`, `services/collector/`,
   `deploy/{helm,docker}/`, `.github/workflows/`, `docs/`, `scripts/`
   (per-area README; minimal Go entrypoints exist from KUB-7).
-- Database: `db/migrations/` (000001–000010) + `db/tests/tenant_isolation.sql`
-  — tenant schema with forced RLS, append-only audit, DB-level viewer role,
-  tenant-scoped module storage, and collector persistence; see `db/README.md`.
+- Database on upstream main: migrations 000001–000010. The current Phase 5
+  branch adds migration 000011 for immutable baselines and drift lifecycle
+  metadata; all remain subject to tenant RLS. See `db/README.md`.
 - Auth: OIDC token verification (KUB-41) + bearer middleware
   (KUB-40, incl. duplicate-Authorization rejection) + PostgreSQL
   tenant context from verified claims (KUB-43, PR #18:
@@ -117,7 +133,7 @@ Completed:
   The emulator custom-claims
   limitation documented (see `docs/local-development.md`).
 
-Current main capabilities (PRs #42–#44 merged):
+Current upstream capabilities (PRs #42–#47 merged):
 - Frontend has cluster list/detail UI and server-side PKCE callback/session
   scaffolding. It requires selected-provider environment configuration and
   lacks real-provider E2E validation.
@@ -130,14 +146,25 @@ Current main capabilities (PRs #42–#44 merged):
   collector RBAC, and health freshness in the dashboard. PR #44 also ensures
   projected service-account token rotation is handled without restarting the
   collector. Local and GitHub CI validation passed. Live disposable-cluster
-  verification remains pending, so Phase 4 is not complete.
+  verification remains NOT VERIFIED, so Phase 4 is not complete.
+
+Current Phase 5 branch:
+- Baseline revisions are append-only and scoped to provider/customer/cluster;
+  provider-admin authorization and creator identity are enforced through
+  verified claims, membership checks, and RLS.
+- The ingestion transaction evaluates only the newest non-stale snapshot.
+  Findings cover missing, untracked, and replica-count-mismatched Deployments,
+  with expected/observed evidence and deterministic resolve/reopen behavior.
+- The frontend can seed a baseline from the latest actual collector snapshot.
+  This is a working bounded slice, not general configuration-drift coverage.
+  PR/CI and merge state are pending.
 
 Not built / still blocked:
 - Production identity provider configuration, user/role provisioning,
   account lifecycle, and end-to-end sign-in (ADR-0001 decision pending).
 - Real disposable-cluster verification for Phase 4 (authorization pending).
-- Module 1 aggregation from fresh collector data; Modules 2–4 detection
-  algorithms; Module 5 report generation and remediation lifecycle.
+- Broader configuration drift across fields/resources; upgrade readiness and
+  security/reliability detection; Module 5 report generation and remediation.
 - KUB-10 audit wiring, production observability/backup/restore, and deployment.
 - Production deployment remains unstarted and requires explicit approval.
 

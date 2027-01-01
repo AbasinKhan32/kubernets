@@ -12,14 +12,21 @@ import (
 )
 
 type Drift struct {
-	ID                string     `json:"id"`
-	ResourceKind      string     `json:"resource_kind"`
-	ResourceNamespace *string    `json:"resource_namespace"`
-	ResourceName      string     `json:"resource_name"`
-	Severity          string     `json:"severity"`
-	Message           string     `json:"message"`
-	DetectedAt        time.Time  `json:"detected_at"`
-	RemediatedAt      *time.Time `json:"remediated_at"`
+	ID                string          `json:"id"`
+	ResourceKind      string          `json:"resource_kind"`
+	ResourceNamespace *string         `json:"resource_namespace"`
+	ResourceName      string          `json:"resource_name"`
+	Severity          string          `json:"severity"`
+	Message           string          `json:"message"`
+	FindingKey        string          `json:"finding_key"`
+	BaselineRevision  int64           `json:"baseline_revision"`
+	Expected          json.RawMessage `json:"expected"`
+	Observed          json.RawMessage `json:"observed"`
+	Status            string          `json:"status"`
+	DetectedAt        time.Time       `json:"detected_at"`
+	LastSeenAt        time.Time       `json:"last_seen_at"`
+	ReopenCount       int             `json:"reopen_count"`
+	RemediatedAt      *time.Time      `json:"remediated_at"`
 }
 
 type Upgrade struct {
@@ -55,17 +62,20 @@ type Remediation struct {
 func DriftHandler(db *sql.DB) http.Handler {
 	return listHandler(db, "drift",
 		`SELECT id::text, resource_kind, resource_namespace, resource_name, severity,
-		        message, detected_at, remediated_at
+		        message, finding_key, baseline_revision, expected, observed, status,
+		        detected_at, last_seen_at, reopen_count, remediated_at
 		   FROM configuration_drift
 		  WHERE cluster_id = $1
-		  ORDER BY detected_at DESC, id`, func(rows *sql.Rows) (any, error) {
+		  ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, detected_at DESC, id`, func(rows *sql.Rows) (any, error) {
 			items := []Drift{}
 			for rows.Next() {
 				var item Drift
 				var namespace sql.NullString
 				var remediated sql.NullTime
 				if err := rows.Scan(&item.ID, &item.ResourceKind, &namespace, &item.ResourceName,
-					&item.Severity, &item.Message, &item.DetectedAt, &remediated); err != nil {
+					&item.Severity, &item.Message, &item.FindingKey, &item.BaselineRevision,
+					&item.Expected, &item.Observed, &item.Status, &item.DetectedAt,
+					&item.LastSeenAt, &item.ReopenCount, &remediated); err != nil {
 					return nil, err
 				}
 				if namespace.Valid {

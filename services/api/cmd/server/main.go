@@ -25,6 +25,7 @@ import (
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/authz"
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/clusters"
 	collectorapi "github.com/hamadalikhan8770/kubernets/services/api/internal/collector"
+	"github.com/hamadalikhan8770/kubernets/services/api/internal/drift"
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/health"
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/modules"
 )
@@ -129,6 +130,9 @@ func newHandler(verifier *auth.Verifier, db *sql.DB) http.Handler {
 	protected.Handle("GET /api/v1/clusters", authz.Require(authz.PermissionReportsRead)(clusters.NewHandler(db)))
 	protected.Handle("GET /api/v1/clusters/{id}/health", authz.Require(authz.PermissionReportsRead)(health.NewHandler(db)))
 	protected.Handle("GET /api/v1/clusters/{id}/drift", authz.Require(authz.PermissionReportsRead)(modules.DriftHandler(db)))
+	protected.Handle("GET /api/v1/clusters/{id}/drift-baselines", authz.Require(authz.PermissionReportsRead)(drift.GetBaselineHandler(db)))
+	protected.Handle("POST /api/v1/clusters/{id}/drift-baselines",
+		authz.Require(authz.PermissionProviderAdminister)(drift.CreateBaselineHandler(db)))
 	protected.Handle("GET /api/v1/clusters/{id}/upgrade", authz.Require(authz.PermissionReportsRead)(modules.UpgradeHandler(db)))
 	protected.Handle("GET /api/v1/clusters/{id}/security", authz.Require(authz.PermissionReportsRead)(modules.SecurityHandler(db)))
 	protected.Handle("GET /api/v1/clusters/{id}/remediation", authz.Require(authz.PermissionReportsRead)(modules.RemediationHandler(db)))

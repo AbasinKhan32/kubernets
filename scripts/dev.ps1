@@ -297,6 +297,10 @@ if (!$SkipMigrations -and $pgReady) {
             if ($collectorSchema -eq 'yes' -and ($migrationFiles.Name -contains '000010_collector_persistence.up.sql')) {
                 Invoke-Psql -Sql "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('000010_collector_persistence') ON CONFLICT (version) DO NOTHING;" | Out-Null
             }
+            $driftSchema = Invoke-Psql -Capture -Sql "SELECT CASE WHEN to_regclass('public.configuration_baselines') IS NOT NULL AND (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'configuration_drift' AND column_name IN ('finding_key', 'baseline_revision', 'expected', 'observed', 'status', 'last_seen_at', 'reopen_count')) = 7 THEN 'yes' ELSE 'no' END;"
+            if ($driftSchema -eq 'yes' -and ($migrationFiles.Name -contains '000011_configuration_drift.up.sql')) {
+                Invoke-Psql -Sql "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('000011_configuration_drift') ON CONFLICT (version) DO NOTHING;" | Out-Null
+            }
         }
         $applied = 0; $skipped = 0
         foreach ($f in $migrationFiles) {

@@ -4,6 +4,9 @@ The collector performs read-only Kubernetes API requests for nodes,
 namespaces, pods, deployments, and events. It never requests Secret objects
 or performs Kubernetes writes. It creates a bounded versioned health
 snapshot and sends it to the KubeService ingestion endpoint.
+Deployment entries include the requested replica count (`spec.replicas`) used
+by the initial configuration-drift evaluator. No other Deployment template
+configuration is collected for drift comparison.
 
 ## Runtime configuration
 

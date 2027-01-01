@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hamadalikhan8770/kubernets/services/api/internal/drift"
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/tenanttx"
 	"github.com/hamadalikhan8770/kubernets/services/collector/contract"
 )
@@ -117,6 +118,9 @@ func (h *Handler) Ingest(w http.ResponseWriter, r *http.Request) {
 	result := http.StatusCreated
 	err = tenanttx.WithCollectorTx(r.Context(), h.db, proof.id, proof.secretHash[:],
 		func(tx *sql.Tx, scope tenanttx.CollectorScope) error {
+			if err := drift.LockCluster(r.Context(), tx, scope.ClusterID); err != nil {
+				return err
+			}
 			inserted, err := tx.ExecContext(r.Context(), `
 				INSERT INTO cluster_health_snapshots
 					(provider_id, customer_id, cluster_id, collection_id, collected_at,
@@ -134,7 +138,20 @@ func (h *Handler) Ingest(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			if rows == 1 {
-				return nil
+				var latestCollectionID string
+				if err := tx.QueryRowContext(r.Context(), `
+					SELECT collection_id::text
+					  FROM cluster_health_snapshots
+					 WHERE cluster_id = $1
+					ORDER BY collected_at DESC, ingest_sequence DESC
+					 LIMIT 1`, scope.ClusterID).Scan(&latestCollectionID); err != nil {
+					return err
+				}
+				if !strings.EqualFold(latestCollectionID, snapshot.CollectionID) {
+					return nil
+				}
+				return drift.EvaluateSnapshot(r.Context(), tx, scope.ProviderID,
+					scope.CustomerID, scope.ClusterID, snapshot)
 			}
 
 			var same bool
