@@ -17,11 +17,11 @@ and no collection of Secret contents by default.
 > images, labels, and environment variable names (never values) — with
 > versioned tenant-scoped baselines, real comparison against collector
 > snapshots, and finding lifecycle/evidence, merged in PR #49. Phase 6
-> (Module 3: Kubernetes upgrade readiness) is implemented for its
-> documented surface — version lifecycle and kubelet skew from
-> collected API server/node versions, with explainable
-> ready/warning/blocked assessments — in the change carrying this
-> record. No other product module is complete; security analysis and
+> (Module 3: Kubernetes upgrade readiness) is **complete for its documented
+> surface and merged in PR #52** — API-server lifecycle and kubelet-skew
+> assessment from collected versions, with explainable ready/warning/blocked
+> results (and unknown when server-version evidence is absent). No other
+> product module is complete; security/reliability analysis and
 > reporting/remediation workflows remain unimplemented. See
 > `docs/roadmap/MASTER_IMPLEMENTATION_PLAN.md`.
 
