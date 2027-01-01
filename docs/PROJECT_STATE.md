@@ -16,14 +16,23 @@ live-cluster verification remains pending.** PR #43 (`474a6ae`) merged the
 read-only collector, cluster-scoped credentials, tenant-derived PostgreSQL
 snapshot ingestion, idempotent delivery/scheduling, and health freshness in
 the API/dashboard. PR #44 (`01efdcd`) fixed projected service-account token
-rotation by rereading the token file for every Kubernetes API request. The
-PR #44 CI run (`53151818533`) and post-merge main CI run (`53156465597`)
-both passed all nine jobs. Phase 4 is not production-deployed. The current
-`kind-aegis-test` context was not used because deployment authorization was
-not confirmed. The human identity provider remains unselected, and Modules
-2–5 remain incomplete.
+rotation by rereading the token file for every Kubernetes API request. PR #45
+(`798c9bca`) synchronized the roadmap after PR #44 merged. The latest
+post-merge main CI run (`53157308611`) passed all nine jobs. Phase 4 is not
+production-deployed. The current `kind-aegis-test` context was not used
+because deployment authorization was not confirmed. ADR-0001 remains
+Proposed and awaits owner approval; Modules 2–5 remain incomplete.
 See `docs/roadmap/MASTER_IMPLEMENTATION_PLAN.md` for evidence and acceptance
 criteria.
+
+**GitHub state after PR #45:** upstream `main` and fork `main` both point
+to `798c9bca52afdfc10fdacfdbcbc28b3fc5818309`; the latest main CI run
+passed all nine jobs; no upstream PRs or issues are open. The upstream
+branch listing reports `main` as protected. No branch-protection settings
+were changed during this audit. The complete eight-check protection record
+remains the owner-verified evidence documented under KUB-46; the current
+audit connection could not access the administrator-only protection
+subresource (HTTP 403).
 
 **Repository and engineering foundation: COMPLETE** (KUB-5 scaffold → KUB-6 CI/protection → KUB-7 Docker/Helm → KUB-8 tenant schema → KUB-37/KUB-38/KUB-39 security corrections).
 **Authentication and multi-tenancy foundations: COMPLETE** (KUB-41 JWT/JWKS → KUB-40 middleware → KUB-43 tenant context → KUB-44 connection identity → KUB-42 RBAC → KUB-45 evaluation → KUB-47 hardening; branch protection completed under KUB-46). **KUB-9 (parent epic) is PARKED** in Linear (Todo, unstarted, unassigned; sub-issues proceed as separately approved phases). **Phase 1 (KUB-49): COMPLETE** — server PostgreSQL pool from `DATABASE_URL` (fail-closed 503 degradation, no privileged fallback) + first tenant-scoped read-only route `GET /api/v1/clusters` (`reports.read` + `tenanttx.WithTxReadOnly`, one fixed static SELECT with no bind parameters or request-controlled interpolation, real PostgreSQL 16 integration tests in the required CI job).
