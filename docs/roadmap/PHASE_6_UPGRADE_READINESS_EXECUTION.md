@@ -1,10 +1,13 @@
 # Phase 6 — Module 3: Kubernetes upgrade readiness (execution specification)
 
-Status: implemented in the Phase 6 change; Phase 4 live-cluster
-verification remains NOT VERIFIED (separate blocker). No cluster of
-any kind (Minikube/Kind/VM/emulator) is used: evidence comes from
-deterministic fixtures, fake Kubernetes API servers, PostgreSQL 16
-integration tests, and GitHub Actions.
+Status: **COMPLETE AND MERGED** in PR #52. Merge commit:
+`1addd21707fd7f35bdb4ca77f15ccd7a409c2b3f`. Final PR head:
+`1da5bd16447a26223c2bd8b04677a47e3ba6780f`. PR CI run
+`53179216804` and post-merge `main` CI run `53179427973` both passed
+all nine jobs. Phase 4 live-cluster verification remains NOT VERIFIED
+(separate blocker). No cluster of any kind (Minikube/Kind/VM/emulator) was
+used: evidence comes from deterministic fixtures, fake Kubernetes API
+servers, PostgreSQL 16 integration tests, and GitHub Actions.
 
 ## Objective
 
@@ -176,6 +179,8 @@ assessment and in the dashboard.
   exact PR head.
 - Frontend typecheck and production build pass; npm audit clean.
 
-Phase 6 is complete only when this change is reviewed, CI-passing
-on its exact commit, and merged. Phase 4 live-cluster verification
-remains NOT VERIFIED.
+Phase 6 acceptance is **SATISFIED**: PR #52 is reviewed and merged,
+all nine CI jobs passed on the exact final head (run `53179216804`), and
+all nine post-merge `main` jobs passed (run `53179427973`). Phase 7 was
+not started by this execution. Phase 4 live-cluster verification remains
+NOT VERIFIED.
