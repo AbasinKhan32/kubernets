@@ -6,12 +6,14 @@ configuration integrity, upgrade readiness, security posture and remediation
 status of every customer cluster — with read-only, least-privilege collection
 and no collection of Secret contents by default.
 
-> Status: **in development; no product module is complete**. The repo has
-> identity-verification foundations, OIDC PKCE/server-session scaffolding,
-> tenant-scoped module API/schema surfaces, and an in-progress secure
-> collector-to-PostgreSQL health pipeline on the Phase 4 branch. A production
-> IdP remains unselected, and drift/upgrade/security analysis and
-> reporting/remediation workflows are not implemented. See
+> Status: **in development; no product module is complete**. Main contains
+> the merged collector-to-PostgreSQL health pipeline, including
+> cluster-scoped credentials, authenticated snapshot ingestion, scheduled
+> collection, dashboard health freshness, and projected service-account
+> token rotation without a pod restart (PRs #43–#44). Live Kubernetes
+> verification is still pending, so Phase 4 is **not complete**. The
+> production identity provider remains unselected; drift/upgrade/security
+> analysis and reporting/remediation workflows are not implemented. See
 > `docs/roadmap/MASTER_IMPLEMENTATION_PLAN.md`.
 
 ## Modules (all mandatory)

@@ -1,9 +1,9 @@
 # KubeService Report — Master Implementation Plan
 
-Audit snapshot: 2027-01-01 (after PR #45). `main` is at
-`798c9bca52afdfc10fdacfdbcbc28b3fc5818309`; PRs #42–#45 are merged.
+Audit snapshot: 2027-01-01 (after PR #46). Upstream `main` is at
+`727f4148145d8e4ecbc5d30e1a641fb96d2c5635`; PRs #42–#46 are merged.
 PR #44 adds per-request projected service-account token reload; PR #45
-synchronizes this roadmap with that merged work. Phase 4 is not
+synchronizes this roadmap and PR #46 refreshes project status. Phase 4 is not
 production-deployed; live disposable-cluster verification remains pending.
 
 ## Status summary
@@ -20,16 +20,15 @@ identity-provider decision, pending live-cluster verification, unfinished
 later-module behavior, and unconfigured production infrastructure.
 
 Evidence checked: upstream `main` at
-`798c9bca52afdfc10fdacfdbcbc28b3fc5818309`; PRs #42–#45 are merged.
-Phase 4 PR #43 Actions run 53149639286, PR #44 Actions run 53151818533,
-PR #45 Actions run 53157025833, and post-merge main Actions run 53157308611
-all completed successfully (nine jobs per run). The upstream main branch
-listing reports `protected=true`; the fork `AbasinKhan32/kubernets` main
-points to the same commit. There are no open upstream pull requests or
-issues. This documentation audit did not change branch protection or
-required checks; the administrator-only protection endpoint was not
-accessible to the audit connection (HTTP 403), so the existing owner-verified
-eight required contexts remain the last complete evidence.
+`727f4148145d8e4ecbc5d30e1a641fb96d2c5635`; PRs #42–#46 are merged.
+PR #43 Actions run 53149639286, PR #44 Actions run 53151818533, PR #45
+Actions run 53157025833, and PR #46 Actions run 53158450450 passed all nine
+jobs. Fork `main` (`798c9bca52afdfc10fdacfdbcbc28b3fc5818309`) is one commit
+behind upstream. The upstream main branch listing reports `protected=true`.
+This audit could not retrieve the live required-check list (REST returned
+404; GraphQL exposed no branch-protection rule nodes); the owner-verified
+eight contexts recorded under KUB-46 remain the available evidence. No
+branch-protection settings were changed.
 
 ## Phase inventory
 
@@ -148,8 +147,7 @@ eight required contexts remain the last complete evidence.
   collector contract/delivery/runner packages, health API/UI, collector Helm
   chart, Compose configuration, CI, and associated documentation/tests.
 - **Missing:** an authorized live disposable-cluster run from collection
-  through the dashboard. The current context is `kind-aegis-test`; no deploy
-  was made without confirmation.
+  through the dashboard. No live deployment was authorized or made.
 - **Required tests:** completed locally and in PR #43 CI: PostgreSQL 16
   apply/rollback/reapply and tenant isolation; Go vet, unit, race, and
   PostgreSQL integration suites;
@@ -282,10 +280,10 @@ The Phase 4 implementation published in PR #43 passed:
   Compose base and collector-profile configuration; repository structure and
   Windows PowerShell validation; `git diff --check`.
 
-Not verified: a live collector run against Kubernetes. The active context is
-`kind-aegis-test`, but a deployment was not authorized; this remains a Phase
-4 acceptance blocker. GitHub Actions have since completed successfully for
-PR #43, PR #44, and the post-merge main commit; see the evidence above.
+Not verified: a live collector run against Kubernetes. At that audit, the
+active context was `kind-aegis-test`, but a deployment was not authorized;
+this remains a Phase 4 acceptance blocker. GitHub Actions have since
+completed successfully for PRs #43–#46; see the evidence above.
 
 ## Execution order and work not to skip
 
