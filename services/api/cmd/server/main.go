@@ -28,6 +28,7 @@ import (
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/drift"
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/health"
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/modules"
+	"github.com/hamadalikhan8770/kubernets/services/api/internal/upgrade"
 )
 
 func main() {
@@ -134,6 +135,8 @@ func newHandler(verifier *auth.Verifier, db *sql.DB) http.Handler {
 	protected.Handle("POST /api/v1/clusters/{id}/drift-baselines",
 		authz.Require(authz.PermissionProviderAdminister)(drift.CreateBaselineHandler(db)))
 	protected.Handle("GET /api/v1/clusters/{id}/upgrade", authz.Require(authz.PermissionReportsRead)(modules.UpgradeHandler(db)))
+	protected.Handle("POST /api/v1/clusters/{id}/upgrade/evaluations",
+		authz.Require(authz.PermissionProviderAdminister)(upgrade.CreateEvaluationHandler(db)))
 	protected.Handle("GET /api/v1/clusters/{id}/security", authz.Require(authz.PermissionReportsRead)(modules.SecurityHandler(db)))
 	protected.Handle("GET /api/v1/clusters/{id}/remediation", authz.Require(authz.PermissionReportsRead)(modules.RemediationHandler(db)))
 	collectorHandler := collectorapi.NewHandler(db)

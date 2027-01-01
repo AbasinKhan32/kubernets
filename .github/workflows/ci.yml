@@ -241,10 +241,12 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000010_collector_persistence.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000011_configuration_drift.up.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/000012_upgrade_readiness.up.sql
       - name: Run tenant-isolation integration test
         run: psql -v ON_ERROR_STOP=1 -f db/tests/tenant_isolation.sql
       - name: Roll back and re-apply cleanly
         run: |
+          psql -v ON_ERROR_STOP=1 -f db/migrations/000012_upgrade_readiness.down.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000011_configuration_drift.down.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000010_collector_persistence.down.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.down.sql
@@ -267,6 +269,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000010_collector_persistence.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000011_configuration_drift.up.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/000012_upgrade_readiness.up.sql
           psql -v ON_ERROR_STOP=1 -f db/tests/tenant_isolation.sql
 
   go-integration:
@@ -308,6 +311,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000010_collector_persistence.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000011_configuration_drift.up.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/000012_upgrade_readiness.up.sql
       - name: Vet integration tests
         run: |
           set +e

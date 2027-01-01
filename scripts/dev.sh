@@ -136,6 +136,10 @@ if [ "$SKIP_MIGRATIONS" -eq 0 ] && [ "$PG_READY" -eq 1 ]; then
       if [ "$DRIFT_SCHEMA" = "yes" ] && [ -f db/migrations/000011_configuration_drift.up.sql ]; then
         psql_admin "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('000011_configuration_drift') ON CONFLICT (version) DO NOTHING;" >/dev/null
       fi
+      UPGRADE_SCHEMA="$(psql_admin "SELECT CASE WHEN (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'upgrade_readiness' AND column_name IN ('current_version', 'dataset_version', 'snapshot_collection_id', 'snapshot_collected_at', 'findings', 'evidence')) = 6 THEN 'yes' ELSE 'no' END;")"
+      if [ "$UPGRADE_SCHEMA" = "yes" ] && [ -f db/migrations/000012_upgrade_readiness.up.sql ]; then
+        psql_admin "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('000012_upgrade_readiness') ON CONFLICT (version) DO NOTHING;" >/dev/null
+      fi
     fi
     APPLIED=0; SKIPPED=0
     for f in $(ls db/migrations/*.up.sql | sort); do

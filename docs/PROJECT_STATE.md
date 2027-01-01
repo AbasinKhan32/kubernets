@@ -12,13 +12,17 @@ require explicit user approval.
 
 ## Current milestone
 **Current milestone (2027-01-01): Phase 5 (Module 2, configuration drift) is
-COMPLETE; Phase 6 (Module 3, upgrade readiness) is NOT STARTED.** PR #49
+COMPLETE; Phase 6 (Module 3, upgrade readiness) is implemented in the change
+carrying this state forward, with acceptance completing on its review,
+CI, and merge.** PR #49
 completed the documented Deployment drift surface and merged as
 `086eb8fdae6f17246fd19d883baaee58f1c499d5`; its final head
 `dae5c3e7bbda9ed644e404ef8cf80e3082f7f0c2` passed all nine CI jobs in run
 `53172730865`. PR #50 then corrected the project-state, roadmap, and README
 records and merged as `9f296652f05bb03170614de86a5fac2cdd04445c`; its nine
-CI jobs passed in run `53173478671`. PR #48 remains closed as the superseded
+CI jobs passed in run `53173478671`. PR #51 refreshed the milestone record
+and merged as `6a4e2e6bf1c8f7a18c2b75dd7da7e2f06e3948b1` with all nine jobs
+successful. PR #48 remains closed as the superseded
 draft implementation; its commits are preserved in PR #49's history.
 
 Phase 4's read-only collector implementation and token-rotation fix are
@@ -30,10 +34,12 @@ completed Phase 5 drift module as proof that the overall product is production
 ready. See `docs/roadmap/MASTER_IMPLEMENTATION_PLAN.md` for phase evidence
 and acceptance criteria.
 
-**GitHub state after PR #50:** upstream `main` is
-`9f296652f05bb03170614de86a5fac2cdd04445c` (PR #50 merge commit). PR #50's
-head was `76b590d6dc2f5dce14b5ca60dcc120a449714793`; CI run
-`53173478671` completed with all nine jobs successful. The preceding Phase 5
+**GitHub state after PR #51:** upstream `main` is
+`6a4e2e6bf1c8f7a18c2b75dd7da7e2f06e3948b1` (PR #51 merge commit; final head
+`756aed557f47fdbfbad3f48ebef78daa16c3474d`, all nine jobs successful).
+PR #50 merged before it as `9f296652f05bb03170614de86a5fac2cdd04445c`
+(head `76b590d6dc2f5dce14b5ca60dcc120a449714793`; CI run `53173478671`
+all nine jobs successful). The preceding Phase 5
 implementation PR #49 is merged at `086eb8fdae6f17246fd19d883baaee58f1c499d5`
 with all nine jobs successful on its exact head in run `53172730865`.
 PR #48 is closed, unmerged, and superseded by PR #49. The upstream branch
@@ -60,7 +66,8 @@ resolve/reopen lifecycle, and dashboard visibility are covered by
 deterministic Go unit tests, fake-API collector tests, and PostgreSQL 16
 integration tests; no Kubernetes cluster was used. Phase 4 live-cluster
 verification remains NOT VERIFIED, and the production identity-provider
-decision remains pending; Phase 6 is NOT STARTED.
+decision remains pending; Phase 6 upgrade readiness is implemented in
+the change carrying this state forward.
 
 **Repository and engineering foundation: COMPLETE** (KUB-5 scaffold → KUB-6 CI/protection → KUB-7 Docker/Helm → KUB-8 tenant schema → KUB-37/KUB-38/KUB-39 security corrections).
 **Authentication and multi-tenancy foundations: COMPLETE** (KUB-41 JWT/JWKS → KUB-40 middleware → KUB-43 tenant context → KUB-44 connection identity → KUB-42 RBAC → KUB-45 evaluation → KUB-47 hardening; branch protection completed under KUB-46). **KUB-9 (parent epic) is PARKED** in Linear (Todo, unstarted, unassigned; sub-issues proceed as separately approved phases). **Phase 1 (KUB-49): COMPLETE** — server PostgreSQL pool from `DATABASE_URL` (fail-closed 503 degradation, no privileged fallback) + first tenant-scoped read-only route `GET /api/v1/clusters` (`reports.read` + `tenanttx.WithTxReadOnly`, one fixed static SELECT with no bind parameters or request-controlled interpolation, real PostgreSQL 16 integration tests in the required CI job).
@@ -101,7 +108,9 @@ custom-claims limitation remains; no token-validation bypass was added.
   (per-area README; minimal Go entrypoints exist from KUB-7).
 - Database on upstream main: migrations 000001–000011. Phase 5 (PR #49)
   added migration 000011 for immutable baselines and drift lifecycle
-  metadata; all remain subject to tenant RLS. See `db/README.md`.
+  metadata; the Phase 6 change adds migration 000012 for
+  upgrade-readiness assessments; all remain subject to tenant RLS.
+  See `db/README.md`.
 - Auth: OIDC token verification (KUB-41) + bearer middleware
   (KUB-40, incl. duplicate-Authorization rejection) + PostgreSQL
   tenant context from verified claims (KUB-43, PR #18:
@@ -150,7 +159,7 @@ Completed:
   The emulator custom-claims
   limitation documented (see `docs/local-development.md`).
 
-Current upstream capabilities (PRs #42–#47 merged):
+Current upstream capabilities (PRs #42–#51 merged; Phase 6 in this change):
 - Frontend has cluster list/detail UI and server-side PKCE callback/session
   scaffolding. It requires selected-provider environment configuration and
   lacks real-provider E2E validation.
@@ -183,13 +192,35 @@ Current Phase 5 implementation (merged in PR #49, successor to draft PR #48):
   merged as `086eb8f…` with CI run `53172730865` passing all nine jobs on
   final head `dae5c3e…`.
 
+Current Phase 6 implementation (in this change; see
+`docs/roadmap/PHASE_6_UPGRADE_READINESS_EXECUTION.md`):
+- Collector snapshots now carry the API server version (`/version`
+  gitVersion, best-effort) and per-node kubelet versions — additive,
+  optional fields; the Helm ClusterRole gains only `get` on the
+  `/version` non-resource URL. No Secret/ConfigMap access.
+- Every ingested latest snapshot with a server version is assessed
+  for the next-minor candidate in the same transaction; provider
+  admins can also evaluate the latest snapshot for a requested
+  target via `POST /upgrade/evaluations`. Results are
+  ready/warning/blocked (unknown without a server version) with
+  findings, structured evidence, dataset provenance (embedded
+  catalog `2026-12-31.1` from official Kubernetes sources,
+  review-by 2027-03-31), and a read-time stale flag. Migration
+  `000012` extends `upgrade_readiness` under the existing forced RLS.
+- Scope is version lifecycle and kubelet skew only. Workload API
+  compatibility, kube-proxy/control-plane component versions,
+  admission webhooks, etcd, kubectl, and provider constraints are
+  not collected and are published as unverified prerequisites on
+  every assessment. Phase 4 live-cluster verification remains
+  NOT VERIFIED; no cluster was used.
+
 Not built / still blocked:
 - Production identity provider configuration, user/role provisioning,
   account lifecycle, and end-to-end sign-in (ADR-0001 decision pending).
 - Real disposable-cluster verification for Phase 4 (authorization pending).
 - Configuration drift beyond the documented Deployment surface (other
-  resource kinds, volumes, env values, remediation linkage); upgrade
-  readiness and security/reliability detection; Module 5 report generation
+  resource kinds, volumes, env values, remediation linkage);
+  security/reliability detection; Module 5 report generation
   and remediation.
 - KUB-10 audit wiring, production observability/backup/restore, and deployment.
 - Production deployment remains unstarted and requires explicit approval.

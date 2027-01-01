@@ -19,6 +19,10 @@ const (
 	MaxEvents           = 500
 	MaxCollectorVersion = 64
 	MaxEventMessage     = 2048
+	// MaxVersionLength bounds Kubernetes version strings (API
+	// server gitVersion and per-node kubeletVersion), including
+	// managed-provider suffixes such as "+k3s1" or "-eks-...".
+	MaxVersionLength = 64
 
 	// Deployment configuration surface collected for drift
 	// comparison (Phase 5). Only non-sensitive metadata is carried:
@@ -34,12 +38,31 @@ const (
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
+// versionPattern accepts Kubernetes x.y.z versions with an
+// optional leading v and an optional provider suffix
+// (for example v1.30.0+k3s1 or v1.31.2-eks-1234567). The upgrade
+// readiness evaluator compares only major/minor/patch numbers.
+var versionPattern = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)([-+][0-9A-Za-z][0-9A-Za-z._+-]*)?$`)
+
+// IsValidVersionString reports whether value is an acceptable
+// Kubernetes version string for the optional server_version and
+// kubelet_version snapshot fields.
+func IsValidVersionString(value string) bool {
+	return len(value) <= MaxVersionLength && versionPattern.MatchString(value)
+}
+
 type Snapshot struct {
 	SchemaVersion    int          `json:"schema_version"`
 	CollectionID     string       `json:"collection_id"`
 	CollectedAt      time.Time    `json:"collected_at"`
 	CollectorVersion string       `json:"collector_version"`
-	Nodes            []Node       `json:"nodes"`
+	// ServerVersion is the kube-apiserver gitVersion reported by
+	// the cluster's /version endpoint (empty when the collector
+	// could not read it; upgrade readiness is then not assessed
+	// for this snapshot). Additive within schema version 1:
+	// snapshots from older collectors simply omit it.
+	ServerVersion string `json:"server_version,omitempty"`
+	Nodes         []Node `json:"nodes"`
 	Pods             []Pod        `json:"pods"`
 	Deployments      []Deployment `json:"deployments"`
 	Events           []Event      `json:"events"`
@@ -48,6 +71,10 @@ type Snapshot struct {
 type Node struct {
 	Name  string `json:"name"`
 	Ready bool   `json:"ready"`
+	// KubeletVersion is the node's kubelet version from
+	// status.nodeInfo.kubeletVersion (empty when the API does
+	// not report it). Used only for upgrade version-skew checks.
+	KubeletVersion string `json:"kubelet_version,omitempty"`
 }
 
 type Pod struct {
@@ -106,6 +133,9 @@ func (s Snapshot) Validate() error {
 	if !validText(s.CollectorVersion, MaxCollectorVersion) {
 		return errors.New("invalid collector version")
 	}
+	if s.ServerVersion != "" && !IsValidVersionString(s.ServerVersion) {
+		return errors.New("invalid server version")
+	}
 	if s.Nodes == nil || len(s.Nodes) > MaxNodes ||
 		s.Pods == nil || len(s.Pods) > MaxPods ||
 		s.Deployments == nil || len(s.Deployments) > MaxDeployments ||
@@ -115,6 +145,9 @@ func (s Snapshot) Validate() error {
 	for _, node := range s.Nodes {
 		if !validText(node.Name, 253) {
 			return errors.New("invalid node name")
+		}
+		if node.KubeletVersion != "" && !IsValidVersionString(node.KubeletVersion) {
+			return errors.New("invalid node kubelet version")
 		}
 	}
 	for _, pod := range s.Pods {

@@ -30,11 +30,21 @@ type Drift struct {
 }
 
 type Upgrade struct {
-	ID            string          `json:"id"`
-	TargetVersion string          `json:"target_version"`
-	Status        string          `json:"status"`
-	Blockers      json.RawMessage `json:"blockers"`
-	EvaluatedAt   time.Time       `json:"evaluated_at"`
+	ID                   string          `json:"id"`
+	CurrentVersion       string          `json:"current_version"`
+	TargetVersion        string          `json:"target_version"`
+	Status               string          `json:"status"`
+	Blockers             json.RawMessage `json:"blockers"`
+	Findings             json.RawMessage `json:"findings"`
+	Evidence             json.RawMessage `json:"evidence"`
+	DatasetVersion       string          `json:"dataset_version"`
+	EvaluatedAt          time.Time       `json:"evaluated_at"`
+	SnapshotCollectionID *string         `json:"snapshot_collection_id"`
+	SnapshotCollectedAt  *time.Time      `json:"snapshot_collected_at"`
+	// Stale is true when a newer snapshot exists than the one
+	// this assessment was evaluated from, or when the latest
+	// snapshot itself is older than the freshness window.
+	Stale bool `json:"stale"`
 }
 
 type Finding struct {
@@ -90,20 +100,59 @@ func DriftHandler(db *sql.DB) http.Handler {
 		})
 }
 
+// upgradeStaleAfter mirrors the health handler freshness window
+// and the upgrade evaluator's stale reporting.
+const upgradeStaleAfter = 15 * time.Minute
+
 func UpgradeHandler(db *sql.DB) http.Handler {
 	return listHandler(db, "upgrade",
-		`SELECT id::text, target_version, status, blockers, evaluated_at
-		   FROM upgrade_readiness
-		  WHERE cluster_id = $1
-		  ORDER BY evaluated_at DESC, id`, func(rows *sql.Rows) (any, error) {
+		`SELECT u.id::text, u.current_version, u.target_version, u.status,
+		        u.blockers, u.findings, u.evidence, u.dataset_version,
+		        u.evaluated_at, u.snapshot_collection_id::text,
+		        u.snapshot_collected_at, latest.collected_at
+		   FROM upgrade_readiness u
+		   LEFT JOIN LATERAL (
+		        SELECT collected_at
+		          FROM cluster_health_snapshots
+		         WHERE cluster_id = u.cluster_id
+		         ORDER BY collected_at DESC, ingest_sequence DESC
+		         LIMIT 1
+		   ) latest ON true
+		  WHERE u.cluster_id = $1
+		  ORDER BY u.evaluated_at DESC, u.id`, func(rows *sql.Rows) (any, error) {
 			items := []Upgrade{}
 			for rows.Next() {
 				var item Upgrade
-				var blockers []byte
-				if err := rows.Scan(&item.ID, &item.TargetVersion, &item.Status, &blockers, &item.EvaluatedAt); err != nil {
+				var blockers, findings, evidence []byte
+				var snapshotCollectionID sql.NullString
+				var snapshotCollectedAt, latestCollectedAt sql.NullTime
+				if err := rows.Scan(&item.ID, &item.CurrentVersion, &item.TargetVersion,
+					&item.Status, &blockers, &findings, &evidence, &item.DatasetVersion,
+					&item.EvaluatedAt, &snapshotCollectionID, &snapshotCollectedAt,
+					&latestCollectedAt); err != nil {
 					return nil, err
 				}
 				item.Blockers = blockers
+				item.Findings = findings
+				item.Evidence = evidence
+				if snapshotCollectionID.Valid {
+					item.SnapshotCollectionID = &snapshotCollectionID.String
+				}
+				if snapshotCollectedAt.Valid {
+					collected := snapshotCollectedAt.Time
+					item.SnapshotCollectedAt = &collected
+				}
+				if latestCollectedAt.Valid {
+					if time.Since(latestCollectedAt.Time) > upgradeStaleAfter {
+						item.Stale = true
+					}
+					if snapshotCollectedAt.Valid && latestCollectedAt.Time.After(snapshotCollectedAt.Time) {
+						item.Stale = true
+					}
+					if !snapshotCollectedAt.Valid && latestCollectedAt.Time.After(item.EvaluatedAt) {
+						item.Stale = true
+					}
+				}
 				items = append(items, item)
 			}
 			return items, rows.Err()

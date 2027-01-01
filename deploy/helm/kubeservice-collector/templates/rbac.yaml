@@ -10,6 +10,11 @@ kind: ClusterRole
 metadata:
   name: {{ .Release.Name }}-collector
 rules:
+  # /version is a non-resource URL: it returns only the
+  # kube-apiserver version (gitVersion) for upgrade readiness.
+  # No Secret or ConfigMap access is granted.
+  - nonResourceURLs: ["/version"]
+    verbs: ["get"]
   - apiGroups: [""]
     resources: ["nodes", "namespaces"]
     verbs: ["get", "list"]

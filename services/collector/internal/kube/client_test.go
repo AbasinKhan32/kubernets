@@ -25,12 +25,19 @@ func TestCollectUsesOnlyReadOnlyEndpoints(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer test-token" {
 			t.Errorf("Kubernetes bearer token missing")
 		}
+		if r.URL.Path == "/version" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"gitVersion": "v1.37.4", "major": "1", "minor": "37"})
+			return
+		}
 		if r.URL.Path == "/api/v1/nodes" {
 			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{
 				map[string]any{"metadata": map[string]any{"name": "node-1"},
-					"status": map[string]any{"conditions": []any{
-						map[string]any{"type": "Ready", "status": "True"},
-					}}},
+					"status": map[string]any{
+						"conditions": []any{
+							map[string]any{"type": "Ready", "status": "True"},
+						},
+						"nodeInfo": map[string]any{"kubeletVersion": "v1.37.4"},
+					}},
 			}})
 			return
 		}
@@ -101,6 +108,12 @@ func TestCollectUsesOnlyReadOnlyEndpoints(t *testing.T) {
 	}
 	if snapshot.CollectorVersion != "test-version" || !contract.IsUUID(snapshot.CollectionID) {
 		t.Fatalf("snapshot metadata = version %q, collection id %q", snapshot.CollectorVersion, snapshot.CollectionID)
+	}
+	if snapshot.ServerVersion != "v1.37.4" {
+		t.Fatalf("server version = %q, want v1.37.4 from /version gitVersion", snapshot.ServerVersion)
+	}
+	if len(snapshot.Nodes) != 1 || snapshot.Nodes[0].KubeletVersion != "v1.37.4" {
+		t.Fatalf("node kubelet version not collected: %+v", snapshot.Nodes)
 	}
 	if len(snapshot.Nodes) != 1 || !snapshot.Nodes[0].Ready ||
 		len(snapshot.Pods) != 1 || !snapshot.Pods[0].Ready ||
@@ -298,6 +311,9 @@ func TestKubernetesRequestHonorsCallerTimeout(t *testing.T) {
 }
 
 func TestCollectorReadPathAllowlistRejectsUnexpectedResources(t *testing.T) {
+	if !allowedReadPath("/version") {
+		t.Fatal("/version must be allowed for server-version collection")
+	}
 	for _, path := range []string{
 		"/api/v1/secrets",
 		"/api/v1/namespaces/default/secrets",

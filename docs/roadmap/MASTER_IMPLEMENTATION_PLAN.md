@@ -1,11 +1,13 @@
 # KubeService Report — Master Implementation Plan
 
-Audit snapshot: 2027-01-01 (after PR #49). Upstream `main` is at
-`086eb8fdae6f17246fd19d883baaee58f1c499d5`; PRs #42–#49 are merged (draft
+Audit snapshot: 2027-01-01 (after PR #51; Phase 6 in the change carrying
+this plan). Upstream `main` is at
+`6a4e2e6bf1c8f7a18c2b75dd7da7e2f06e3948b1`; PRs #42–#51 are merged (draft
 PR #48 was superseded by PR #49 and closed). PR #44 adds per-request
 projected service-account token reload; PR #45 synchronizes this roadmap,
 PR #46 refreshes project status, PR #47 corrects collector verification
-documentation, and PR #49 completes Phase 5 configuration drift. Phase 4
+documentation, PR #49 completes Phase 5 configuration drift, and PRs
+#50–#51 synchronize the records. Phase 4
 is not production-deployed; live disposable-cluster verification remains
 NOT VERIFIED.
 
@@ -19,7 +21,9 @@ each Kubernetes API request. The PR #44 workflow and post-merge main workflow
 both passed all nine jobs. The product has not been verified against a live
 Kubernetes cluster and does **not** contain a production user login or complete
 product modules, with the exception of Module 2 (Phase 5 configuration
-drift), which is complete for its documented surface. Phase 5's documented
+drift), which is complete for its documented surface, and Module 3
+(Phase 6 upgrade readiness), implemented in the change carrying this
+plan for its documented surface. Phase 5's documented
 Deployment surface (replicas, container images, labels, env names) merged
 in PR #49 — successor to draft PR #48's bounded replica slice, whose
 commits are preserved — and its acceptance criteria are satisfied.
@@ -28,12 +32,14 @@ decision, pending live-cluster verification, unfinished later-module behavior,
 and unconfigured production infrastructure.
 
 Evidence checked: upstream `main` at
-`086eb8fdae6f17246fd19d883baaee58f1c499d5`; PRs #42–#49 are merged.
+`6a4e2e6bf1c8f7a18c2b75dd7da7e2f06e3948b1`; PRs #42–#51 are merged.
 PR #43 Actions run 53149639286, PR #44 Actions run 53151818533, PR #45
 Actions run 53157025833, PR #46 Actions run 53158450450, PR #47's nine
-required CI jobs passed, and PR #49 passed all nine jobs in run
+required CI jobs passed, PR #49 passed all nine jobs in run
 53172730865 on final head `dae5c3e7bbda9ed644e404ef8cf80e3082f7f0c2`
-before merging as `086eb8f…` (draft PR #48 superseded and closed).
+before merging as `086eb8f…` (draft PR #48 superseded and closed),
+PR #50 passed all nine jobs in run 53173478671, and PR #51's nine jobs
+passed (post-merge main run 53177260745).
 Fork `main`
 (`798c9bca52afdfc10fdacfdbcbc28b3fc5818309`) is an ancestor and behind
 upstream. The upstream main branch listing reports `protected=true`.
@@ -241,19 +247,60 @@ branch-protection settings were changed.
 
 ### Phase 6 — Module 3: upgrade readiness
 
-- **Status:** NOT STARTED (schema and read endpoint only in current branch).
+- **Status:** Implementation COMPLETE in the change carrying this plan;
+  acceptance completes when that change is reviewed, CI-passing on its
+  exact commit, and merged. Execution specification:
+  `docs/roadmap/PHASE_6_UPGRADE_READINESS_EXECUTION.md`. Phase 4
+  live-cluster verification remains NOT VERIFIED (separate blocker).
 - **Objective:** assess candidate Kubernetes upgrades against supported
   versions, deprecations, prerequisites, and provider constraints.
-- **Files:** `upgrade_readiness` table and `upgrade` list endpoint in current
-  branch.
-- **Missing:** supported-version source, compatibility rules, target selection,
-  blocker analysis, freshness, scheduled evaluation and report display.
-- **Required tests:** version matrix, blocker/ready cases, stale data and
-  tenant isolation.
-- **Dependencies:** cluster/version collection and maintained compatibility
-  source.
-- **Acceptance:** explainable readiness result backed by current evidence.
-  Not met.
+- **Implemented:** collector snapshots carry the API server version
+  (`/version` gitVersion, best-effort) and per-node kubelet versions;
+  deterministic evaluation against the embedded, versioned catalog
+  (`2026-12-31.1`, retrieved 2026-12-31 from the official Kubernetes
+  releases/patch-releases/version-skew/deprecation-guide sources,
+  review-by 2027-03-31) produces ready/warning/blocked (unknown
+  without a server version) with explainable findings and evidence.
+  Automatic evaluation on ingestion plus provider-admin manual
+  evaluation for a requested target (no skipped minors); tenant RLS
+  storage (migration `000012`), stale flagging, and dashboard
+  presentation. The collector gains only `get` on `/version`
+  (non-resource URL); no Secret/ConfigMap access.
+- **Documented surface and exclusions:** Kubernetes version lifecycle
+  and kubelet version skew only. Workload API compatibility, other
+  control-plane component versions, admission webhooks, etcd,
+  kubectl, node readiness as a gate, and provider constraints are
+  not collected and are published as unverified prerequisites on
+  every assessment — never claimed. This is the complete documented
+  Phase 6 surface.
+- **Files:** migration `000012`, `services/api/internal/upgrade/`
+  (catalog/engine/evaluator/handlers), collector contract/client/RBAC,
+  ingestion integration, dashboard/BFF, CI migration sequence, tests,
+  and documentation.
+- **Local evidence:** deterministic Go engine unit tests (supported,
+  maintenance, end-of-life, future-than-catalog, ready/warning/
+  blocked/unknown, stale-catalog, removed-API cases), fake-API
+  collector tests (`/version` + kubeletVersion capture, path
+  allowlist), PostgreSQL 16 integration tests (ingestion-time
+  assessment, manual evaluation authorization/idempotency, tenant
+  isolation), and frontend typecheck/build/OIDC-BFF tests pass
+  locally; Go vet/test/race/gofmt/govulncheck and the full nine-job
+  CI suite run on the exact PR head (recorded in the PR). No
+  Kubernetes cluster was used at any point.
+- **Missing for full acceptance:** nothing within the documented
+  surface — remaining gates are independent review of this change,
+  passing CI on its exact commit, and merge. The separate Phase 4
+  live-cluster verification blocker is preserved unchanged
+  (NOT VERIFIED).
+- **Required tests:** version matrix, blocker/ready cases, stale
+  data and tenant isolation — all present (engine matrix tests,
+  stale-catalog/stale-flag handling, PostgreSQL tenant/RBAC tests).
+- **Dependencies:** cluster/version collection and maintained
+  compatibility source (met: `/version` + kubeletVersion collection;
+  embedded catalog with sources, retrieval date, dataset version,
+  and review-by refresh rule).
+- **Acceptance:** explainable readiness result backed by current
+  evidence; met when this change is reviewed, CI-passing, and merged.
 
 ### Phase 7 — Module 4: security and reliability checks
 
@@ -352,7 +399,7 @@ completed successfully for PRs #43–#46; see the evidence above.
 Complete and publish a phase only after its acceptance tests pass. Do not mark
 the current database/API/UI/collector surfaces as complete product modules.
 Phase 4's local acceptance checks pass, but its live-cluster criterion remains
-NOT VERIFIED. Do not mark Phase 4 complete. Continue independent Phase 6–8
+NOT VERIFIED. Do not mark Phase 4 complete. Continue independent Phase 7–8
 work using deterministic snapshots as authorized by the updated execution
 rules; do not claim live-cluster verification. Keep `main` protected and use
 independent PRs where a phase is independently verifiable.

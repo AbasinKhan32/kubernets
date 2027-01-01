@@ -116,6 +116,39 @@ func TestSnapshotValidationCoversDeploymentConfigurationSurface(t *testing.T) {
 	}
 }
 
+func TestSnapshotValidationCoversVersionFields(t *testing.T) {
+	// Absent version fields stay valid (older collectors).
+	if err := validSnapshot(t).Validate(); err != nil {
+		t.Fatalf("snapshot without version fields rejected: %v", err)
+	}
+	for _, version := range []string{"v1.37.4", "1.38.0", "v1.30.0+k3s1", "v1.31.2-eks-1234567", "v1.34.13-gke.2037000-a01"} {
+		snapshot := validSnapshot(t)
+		snapshot.ServerVersion = version
+		snapshot.Nodes[0].KubeletVersion = version
+		if err := snapshot.Validate(); err != nil {
+			t.Errorf("version %q rejected: %v", version, err)
+		}
+		if !IsValidVersionString(version) {
+			t.Errorf("IsValidVersionString(%q) = false, want true", version)
+		}
+	}
+	for _, version := range []string{"1.37", "v1", "latest", "v1.37.x", "v1.37.4 ", " v1.37.4", "v1.37.4-alpha/beta", strings.Repeat("v", MaxVersionLength+1)} {
+		if IsValidVersionString(version) {
+			t.Errorf("IsValidVersionString(%q) = true, want false", version)
+		}
+		snapshot := validSnapshot(t)
+		snapshot.ServerVersion = version
+		if err := snapshot.Validate(); err == nil {
+			t.Errorf("invalid server version %q accepted", version)
+		}
+		snapshot = validSnapshot(t)
+		snapshot.Nodes[0].KubeletVersion = version
+		if err := snapshot.Validate(); err == nil {
+			t.Errorf("invalid kubelet version %q accepted", version)
+		}
+	}
+}
+
 func validSnapshot(t *testing.T) Snapshot {
 	t.Helper()
 	id, err := NewCollectionID()

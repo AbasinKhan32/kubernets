@@ -143,6 +143,20 @@ func (c *Client) Collect(ctx context.Context, collectorVersion string) (Snapshot
 		Events:           []Event{},
 	}
 
+	// The API server version (/version gitVersion) is collected
+	// best-effort for upgrade readiness: a failure or a provider
+	// version format this collector does not recognise leaves the
+	// field empty instead of failing the whole collection, so
+	// health/drift collection keeps working on older clusters.
+	var serverVersion struct {
+		GitVersion string `json:"gitVersion"`
+	}
+	if err := c.get(ctx, "/version", &serverVersion); err == nil {
+		if version := strings.TrimSpace(serverVersion.GitVersion); contract.IsValidVersionString(version) {
+			snapshot.ServerVersion = version
+		}
+	}
+
 	var nodeList struct {
 		Items []struct {
 			Metadata struct {
@@ -153,6 +167,9 @@ func (c *Client) Collect(ctx context.Context, collectorVersion string) (Snapshot
 					Type   string `json:"type"`
 					Status string `json:"status"`
 				} `json:"conditions"`
+				NodeInfo struct {
+					KubeletVersion string `json:"kubeletVersion"`
+				} `json:"nodeInfo"`
 			} `json:"status"`
 		} `json:"items"`
 	}
@@ -170,7 +187,13 @@ func (c *Client) Collect(ctx context.Context, collectorVersion string) (Snapshot
 				break
 			}
 		}
-		snapshot.Nodes = append(snapshot.Nodes, Node{Name: item.Metadata.Name, Ready: ready})
+		kubeletVersion := strings.TrimSpace(item.Status.NodeInfo.KubeletVersion)
+		if !contract.IsValidVersionString(kubeletVersion) {
+			kubeletVersion = ""
+		}
+		snapshot.Nodes = append(snapshot.Nodes, Node{
+			Name: item.Metadata.Name, Ready: ready, KubeletVersion: kubeletVersion,
+		})
 	}
 
 	var namespaceList struct {
@@ -418,7 +441,7 @@ func readServiceAccountToken(path string) (string, error) {
 }
 
 func allowedReadPath(path string) bool {
-	if path == "/api/v1/nodes" || path == "/api/v1/namespaces" {
+	if path == "/api/v1/nodes" || path == "/api/v1/namespaces" || path == "/version" {
 		return true
 	}
 	for _, candidate := range []struct {
