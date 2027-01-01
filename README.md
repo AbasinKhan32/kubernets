@@ -6,9 +6,12 @@ configuration integrity, upgrade readiness, security posture and remediation
 status of every customer cluster — with read-only, least-privilege collection
 and no collection of Secret contents by default.
 
-> Status: **in development** (started 2026-12-31 by explicit user decision on
-> desk research; customer interviews waived, pricing provisional). No module
-> is production-ready yet. See `docs/PROJECT_STATE.md` for live status.
+> Status: **in development; no product module is complete**. The repo has
+> existing identity-verification foundations, OIDC PKCE/server-session
+> scaffolding, tenant-scoped module API/schema surfaces, and a read-only
+> Kubernetes API client. A production IdP is unselected, the collector is not
+> connected to persistence, and module detection/report workflows are not
+> implemented. See `docs/roadmap/MASTER_IMPLEMENTATION_PLAN.md`.
 
 ## Modules (all mandatory)
 1. Multi-cluster health dashboard

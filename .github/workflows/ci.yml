@@ -218,10 +218,12 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db/migrations/000006_audit_trigger_id.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000007_audit_visibility.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000008_audit_actor_restrict.up.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.up.sql
       - name: Run tenant-isolation integration test
         run: psql -v ON_ERROR_STOP=1 -f db/tests/tenant_isolation.sql
       - name: Roll back and re-apply cleanly
         run: |
+          psql -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.down.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000008_audit_actor_restrict.down.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000007_audit_visibility.down.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000006_audit_trigger_id.down.sql
@@ -238,6 +240,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db/migrations/000006_audit_trigger_id.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000007_audit_visibility.up.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/000008_audit_actor_restrict.up.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.up.sql
           psql -v ON_ERROR_STOP=1 -f db/tests/tenant_isolation.sql
 
   go-integration:

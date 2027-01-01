@@ -29,6 +29,9 @@ PostgreSQL schema for KubeService Report. Entities follow the Notion
 - `migrations/000008_audit_actor_restrict.{up,down}.sql` — actor FK
   `ON DELETE RESTRICT` + strict append-only trigger rejecting every
   audit UPDATE/DELETE (no carve-out).
+- `migrations/000009_module_data.{up,down}.sql` — tenant-scoped tables
+  and RLS policies for health snapshots, drift, upgrade readiness,
+  security findings, and remediation items.
 - `tests/tenant_isolation.sql` — integration test proving provider
   isolation, customer scoping, blocked cross-tenant inserts, and
   append-only audit rows. Runs in one transaction, rolled back.
@@ -45,12 +48,12 @@ the restricted runtime `kubeservice_app` LOGIN role via
 
 ```bash
 docker compose up -d postgres
-export DATABASE_URL_ADMIN="postgres://kubeservice:${POSTGRES_PASSWORD}@localhost:5432/kubeservice?sslmode=disable"
+export DATABASE_URL_ADMIN="postgres://kubeservice:${POSTGRES_PASSWORD}@localhost:55000/kubeservice?sslmode=disable"
 ```
 
 (The migration commands below use `$DATABASE_URL_ADMIN`.)
 Runtime/test connections use a separate restricted DSN, e.g.
-`postgres://kubeservice_app:${KUBESERVICE_APP_PASSWORD}@localhost:5432/kubeservice?sslmode=disable`
+`postgres://kubeservice_app:${KUBESERVICE_APP_PASSWORD}@localhost:55000/kubeservice?sslmode=disable`
 — `tenanttx.WithTx` rejects any pool that is not exactly that
 restricted identity (KUB-44).
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000001_initial_schema.up.sql
@@ -61,6 +64,7 @@ psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000005_viewer_mem
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000006_audit_trigger_id.up.sql
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000007_audit_visibility.up.sql
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000008_audit_actor_restrict.up.sql
+psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.up.sql
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/tests/tenant_isolation.sql
 # rollback: apply the .down.sql files in reverse order (000008 -> 000001)
 ```

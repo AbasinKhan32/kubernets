@@ -1,0 +1,204 @@
+package modules
+
+import (
+	"database/sql"
+	"encoding/json"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/hamadalikhan8770/kubernets/services/api/internal/auth"
+	"github.com/hamadalikhan8770/kubernets/services/api/internal/tenanttx"
+)
+
+type Drift struct {
+	ID                string     `json:"id"`
+	ResourceKind      string     `json:"resource_kind"`
+	ResourceNamespace *string    `json:"resource_namespace"`
+	ResourceName      string     `json:"resource_name"`
+	Severity          string     `json:"severity"`
+	Message           string     `json:"message"`
+	DetectedAt        time.Time  `json:"detected_at"`
+	RemediatedAt      *time.Time `json:"remediated_at"`
+}
+
+type Upgrade struct {
+	ID            string          `json:"id"`
+	TargetVersion string          `json:"target_version"`
+	Status        string          `json:"status"`
+	Blockers      json.RawMessage `json:"blockers"`
+	EvaluatedAt   time.Time       `json:"evaluated_at"`
+}
+
+type Finding struct {
+	ID         string          `json:"id"`
+	Category   string          `json:"category"`
+	Severity   string          `json:"severity"`
+	Title      string          `json:"title"`
+	Details    json.RawMessage `json:"details"`
+	DetectedAt time.Time       `json:"detected_at"`
+	ResolvedAt *time.Time      `json:"resolved_at"`
+}
+
+type Remediation struct {
+	ID          string     `json:"id"`
+	Title       string     `json:"title"`
+	Description string     `json:"description"`
+	Priority    string     `json:"priority"`
+	Status      string     `json:"status"`
+	SourceType  *string    `json:"source_type"`
+	SourceID    *string    `json:"source_id"`
+	CreatedAt   time.Time  `json:"created_at"`
+	ResolvedAt  *time.Time `json:"resolved_at"`
+}
+
+func DriftHandler(db *sql.DB) http.Handler {
+	return listHandler(db, "drift",
+		`SELECT id::text, resource_kind, resource_namespace, resource_name, severity,
+		        message, detected_at, remediated_at
+		   FROM configuration_drift
+		  WHERE cluster_id = $1
+		  ORDER BY detected_at DESC, id`, func(rows *sql.Rows) (any, error) {
+			items := []Drift{}
+			for rows.Next() {
+				var item Drift
+				var namespace sql.NullString
+				var remediated sql.NullTime
+				if err := rows.Scan(&item.ID, &item.ResourceKind, &namespace, &item.ResourceName,
+					&item.Severity, &item.Message, &item.DetectedAt, &remediated); err != nil {
+					return nil, err
+				}
+				if namespace.Valid {
+					item.ResourceNamespace = &namespace.String
+				}
+				if remediated.Valid {
+					item.RemediatedAt = &remediated.Time
+				}
+				items = append(items, item)
+			}
+			return items, rows.Err()
+		})
+}
+
+func UpgradeHandler(db *sql.DB) http.Handler {
+	return listHandler(db, "upgrade",
+		`SELECT id::text, target_version, status, blockers, evaluated_at
+		   FROM upgrade_readiness
+		  WHERE cluster_id = $1
+		  ORDER BY evaluated_at DESC, id`, func(rows *sql.Rows) (any, error) {
+			items := []Upgrade{}
+			for rows.Next() {
+				var item Upgrade
+				var blockers []byte
+				if err := rows.Scan(&item.ID, &item.TargetVersion, &item.Status, &blockers, &item.EvaluatedAt); err != nil {
+					return nil, err
+				}
+				item.Blockers = blockers
+				items = append(items, item)
+			}
+			return items, rows.Err()
+		})
+}
+
+func SecurityHandler(db *sql.DB) http.Handler {
+	return listHandler(db, "security",
+		`SELECT id::text, category, severity, title, details, detected_at, resolved_at
+		   FROM security_findings
+		  WHERE cluster_id = $1
+		  ORDER BY detected_at DESC, id`, func(rows *sql.Rows) (any, error) {
+			items := []Finding{}
+			for rows.Next() {
+				var item Finding
+				var details []byte
+				var resolved sql.NullTime
+				if err := rows.Scan(&item.ID, &item.Category, &item.Severity, &item.Title,
+					&details, &item.DetectedAt, &resolved); err != nil {
+					return nil, err
+				}
+				item.Details = details
+				if resolved.Valid {
+					item.ResolvedAt = &resolved.Time
+				}
+				items = append(items, item)
+			}
+			return items, rows.Err()
+		})
+}
+
+func RemediationHandler(db *sql.DB) http.Handler {
+	return listHandler(db, "remediation",
+		`SELECT id::text, title, description, priority, status, source_type, source_id::text,
+		        created_at, resolved_at
+		   FROM remediation_items
+		  WHERE cluster_id = $1
+		  ORDER BY created_at DESC, id`, func(rows *sql.Rows) (any, error) {
+			items := []Remediation{}
+			for rows.Next() {
+				var item Remediation
+				var sourceType sql.NullString
+				var sourceID sql.NullString
+				var resolved sql.NullTime
+				if err := rows.Scan(&item.ID, &item.Title, &item.Description, &item.Priority,
+					&item.Status, &sourceType, &sourceID, &item.CreatedAt, &resolved); err != nil {
+					return nil, err
+				}
+				if sourceType.Valid {
+					item.SourceType = &sourceType.String
+				}
+				if sourceID.Valid {
+					item.SourceID = &sourceID.String
+				}
+				if resolved.Valid {
+					item.ResolvedAt = &resolved.Time
+				}
+				items = append(items, item)
+			}
+			return items, rows.Err()
+		})
+}
+
+type rowDecoder func(*sql.Rows) (any, error)
+
+func listHandler(db *sql.DB, name, query string, decode rowDecoder) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		claims, ok := auth.ClaimsFromContext(r.Context())
+		if !ok {
+			writeModuleError(w, http.StatusUnauthorized)
+			return
+		}
+		if db == nil {
+			writeModuleError(w, http.StatusServiceUnavailable)
+			return
+		}
+		clusterID := r.PathValue("id")
+		if clusterID == "" {
+			writeModuleError(w, http.StatusBadRequest)
+			return
+		}
+
+		var payload any
+		err := tenanttx.WithTxReadOnly(r.Context(), db, claims, func(tx *sql.Tx) error {
+			rows, err := tx.QueryContext(r.Context(), query, clusterID)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			payload, err = decode(rows)
+			return err
+		})
+		if err != nil {
+			log.Printf("%s: list failed: %v", name, err)
+			writeModuleError(w, http.StatusInternalServerError)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{name: payload})
+	})
+}
+
+func writeModuleError(w http.ResponseWriter, status int) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": http.StatusText(status)})
+}

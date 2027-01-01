@@ -71,6 +71,8 @@ ensure_pw() {
 ensure_pw POSTGRES_PASSWORD
 ensure_pw KUBESERVICE_APP_PASSWORD
 APP_PW="$(env_value KUBESERVICE_APP_PASSWORD)"
+PG_HOST_PORT="$(env_value POSTGRES_HOST_PORT)"
+[ -n "$PG_HOST_PORT" ] || PG_HOST_PORT=55000
 
 # --- Docker stack ------------------------------------------------------------
 COMPOSE="docker compose -f docker-compose.yml -f compose.local.yml"
@@ -105,16 +107,27 @@ psql_admin() { # $1 = SQL; prints trimmed stdout, fails loudly
 
 # --- Migrations (tracked locally; files unchanged) ---------------------------
 if [ "$SKIP_MIGRATIONS" -eq 0 ] && [ "$PG_READY" -eq 1 ]; then
-  step "Applying database migrations (000001-000008, tracked locally)"
+  step "Applying pending database migrations (tracked locally)"
   if psql_admin "CREATE TABLE IF NOT EXISTS public.local_dev_schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());" >/dev/null; then
     TRACKED="$(psql_admin "SELECT count(*) FROM public.local_dev_schema_migrations;")"
     PROVIDERS="$(psql_admin "SELECT CASE WHEN to_regclass('public.providers') IS NULL THEN 'no' ELSE 'yes' END;")"
     if [ "$TRACKED" = "0" ] && [ "$PROVIDERS" = "yes" ]; then
-      warn "Existing schema without tracking rows (migrations applied manually?). Recording all as applied; if PARTIAL, reset: ./scripts/stop.sh --volumes"
+      BASELINE="$(psql_admin "SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.audit_log') AND conname = 'audit_log_actor_user_id_provider_id_fkey' AND confdeltype = 'r') THEN 'yes' ELSE 'no' END;")"
+      if [ "$BASELINE" != "yes" ]; then
+        fatal "Existing DB has no migration tracking and does not match known 000008 schema baseline. Preserving it; inspect db/README.md before retrying."
+        exit 1
+      fi
+      warn "Untracked DB matches verified 000008 baseline; recording only those known migrations and applying later migrations."
       for f in db/migrations/*.up.sql; do
         v="$(basename "$f" .up.sql)"
-        psql_admin "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('$v') ON CONFLICT (version) DO NOTHING;" >/dev/null
+        if [[ "$v" < "000009" ]]; then
+          psql_admin "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('$v') ON CONFLICT (version) DO NOTHING;" >/dev/null
+        fi
       done
+      MODULE_TABLES="$(psql_admin "SELECT CASE WHEN to_regclass('public.cluster_health_snapshots') IS NOT NULL AND to_regclass('public.configuration_drift') IS NOT NULL AND to_regclass('public.upgrade_readiness') IS NOT NULL AND to_regclass('public.security_findings') IS NOT NULL AND to_regclass('public.remediation_items') IS NOT NULL THEN 'yes' ELSE 'no' END;")"
+      if [ "$MODULE_TABLES" = "yes" ] && [ -f db/migrations/000009_module_data.up.sql ]; then
+        psql_admin "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('000009_module_data') ON CONFLICT (version) DO NOTHING;" >/dev/null
+      fi
     fi
     APPLIED=0; SKIPPED=0
     for f in $(ls db/migrations/*.up.sql | sort); do
@@ -228,7 +241,7 @@ wait_http() { # $1 url, $2 seconds
 
 if [ "$HOST_API" -eq 1 ]; then
   step "Starting Go API on the host (emulator OIDC) via go run"
-  export DATABASE_URL="postgres://kubeservice_app:$APP_PW@localhost:5432/kubeservice?sslmode=disable"
+  export DATABASE_URL="postgres://kubeservice_app:$APP_PW@localhost:$PG_HOST_PORT/kubeservice?sslmode=disable"
   export API_PORT=8080
   if [ "$SEEDED" -eq 1 ]; then
     for k in OIDC_ISSUER OIDC_AUDIENCE OIDC_JWKS_URL OIDC_ALLOWED_ALGS; do
@@ -257,8 +270,18 @@ if [ "$SKIP_FRONTEND" -eq 0 ]; then
     (cd app && npm install) && ok "npm install completed in app/" || fatal "npm install failed in app/"
   fi
   if [ ! -f app/.env.local ]; then
-    printf 'NEXT_PUBLIC_API_BASE_URL=http://localhost:8080\n' > app/.env.local
+    printf 'API_BASE_URL=http://localhost:8080\n' > app/.env.local
     ok "Created app/.env.local (gitignored)"
+  elif grep -q '^NEXT_PUBLIC_API_BASE_URL=' app/.env.local; then
+    if grep -q '^API_BASE_URL=' app/.env.local; then
+      sed -i '/^NEXT_PUBLIC_API_BASE_URL=/d' app/.env.local
+    else
+      sed -i 's/^NEXT_PUBLIC_API_BASE_URL=/API_BASE_URL=/' app/.env.local
+    fi
+    ok "Migrated app/.env.local to server-only API_BASE_URL"
+  elif ! grep -q '^API_BASE_URL=' app/.env.local; then
+    printf '\nAPI_BASE_URL=http://localhost:8080\n' >> app/.env.local
+    ok "Added server-only API_BASE_URL to app/.env.local; existing settings were preserved"
   fi
   if [ "$FATAL" -eq 0 ]; then
     (cd app && nohup npm run dev >"$ROOT/.local/logs/frontend.out.log" 2>"$ROOT/.local/logs/frontend.err.log" & echo $! > "$ROOT/.local/frontend.pid")
@@ -270,9 +293,9 @@ fi
 
 echo
 echo "Local stack summary"
-echo "  Frontend : http://localhost:3000   (dev shell only -- no login/features yet, Phase 2)"
+echo "  Frontend : http://localhost:3000   (dashboard/OIDC scaffolding; provider not configured)"
 echo "  API      : http://localhost:8080/healthz"
-echo "  Postgres : localhost:5432 (passwords in gitignored .env)"
+echo "  Postgres : localhost:$PG_HOST_PORT (passwords in gitignored .env)"
 [ "$SKIP_EMULATOR" -eq 0 ] && echo "  Emulator : https://127.0.0.1:$EMULATOR_PORT/__admin/health (localhost only; state resets on stop)"
 echo "Stop everything:  ./scripts/stop.sh"
 echo "Full guide:       docs/local-development.md"
