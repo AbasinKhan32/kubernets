@@ -11,13 +11,14 @@ validation. Pricing is **provisional** and must not block development
 require explicit user approval.
 
 ## Current milestone
-**Phase 4 status (2027-01-01): implementation merged and CI passed;
+**Phase 4 status (2027-01-01): implementation and token-rotation fix merged;
 live-cluster verification remains pending.** PR #43 (`474a6ae`) merged the
 read-only collector, cluster-scoped credentials, tenant-derived PostgreSQL
 snapshot ingestion, idempotent delivery/scheduling, and health freshness in
-the API/dashboard. Follow-up branch `fix/collector-token-rotation` reloads the
-projected service-account token for each Kubernetes API request and remains
-unmerged. The phase is not production-deployed. The current
+the API/dashboard. PR #44 (`01efdcd`) fixed projected service-account token
+rotation by rereading the token file for every Kubernetes API request. The
+PR #44 CI run (`53151818533`) and post-merge main CI run (`53156465597`)
+both passed all nine jobs. Phase 4 is not production-deployed. The current
 `kind-aegis-test` context was not used because deployment authorization was
 not confirmed. The human identity provider remains unselected, and Modules
 2–5 remain incomplete.
@@ -26,7 +27,7 @@ criteria.
 
 **Repository and engineering foundation: COMPLETE** (KUB-5 scaffold → KUB-6 CI/protection → KUB-7 Docker/Helm → KUB-8 tenant schema → KUB-37/KUB-38/KUB-39 security corrections).
 **Authentication and multi-tenancy foundations: COMPLETE** (KUB-41 JWT/JWKS → KUB-40 middleware → KUB-43 tenant context → KUB-44 connection identity → KUB-42 RBAC → KUB-45 evaluation → KUB-47 hardening; branch protection completed under KUB-46). **KUB-9 (parent epic) is PARKED** in Linear (Todo, unstarted, unassigned; sub-issues proceed as separately approved phases). **Phase 1 (KUB-49): COMPLETE** — server PostgreSQL pool from `DATABASE_URL` (fail-closed 503 degradation, no privileged fallback) + first tenant-scoped read-only route `GET /api/v1/clusters` (`reports.read` + `tenanttx.WithTxReadOnly`, one fixed static SELECT with no bind parameters or request-controlled interpolation, real PostgreSQL 16 integration tests in the required CI job).
-**Phase 2 readiness (identity provider): ADR-0001 proposed and documentation-reviewed 2027-01-01, KUB-50 (Backlog, unassigned, parent KUB-9)** — recommends Clerk Pro subject to owner approval; Cognito Essentials is documented as a zero-invoice-cost alternative. MFA requirements, custom-claim lifecycle, and already-issued-token revocation limits are recorded in ADR-0001 §5A. Provider selection and production setup remain unapproved. The current feature branch has generic OIDC PKCE/BFF scaffolding only; it is not evidence of an approved or working production login.
+**Phase 2 readiness (identity provider): ADR-0001 proposed and documentation-reviewed 2027-01-01, KUB-50 (Backlog, unassigned, parent KUB-9)** — recommends Clerk Pro subject to owner approval; Cognito Essentials is documented as a zero-invoice-cost alternative. MFA requirements, custom-claim lifecycle, and already-issued-token revocation limits are recorded in ADR-0001 §5A. Provider selection and production setup remain unapproved. Main includes the generic OIDC PKCE/BFF scaffolding merged in PR #42; it is not evidence of an approved or working production login.
 **Local development setup:** the one-command Windows stack is available (`scripts/dev.ps1`); the stack was started in this session with PostgreSQL 16, API, collector, AWS emulator, and frontend. PostgreSQL host port defaults to 55000 to avoid the observed 5432 conflict and is configurable. AWS CLI is unavailable in this environment, so Cognito seeding did not run. The emulator's documented custom-claims limitation remains; no token-validation bypass was added.
 
 ## Issue status
@@ -105,19 +106,20 @@ Completed:
   The emulator custom-claims
   limitation documented (see `docs/local-development.md`).
 
-Current feature branch (not yet merged):
+Current main capabilities (PRs #42–#44 merged):
 - Frontend has cluster list/detail UI and server-side PKCE callback/session
   scaffolding. It requires selected-provider environment configuration and
   lacks real-provider E2E validation.
 - `000009_module_data` adds tenant RLS storage for health, drift, upgrade,
   security, and remediation. Authenticated read endpoints exist; the viewer
   role has read-only table grants. These are storage/API foundations only.
-- Phase 4 implements read-only TLS collection, a dedicated cluster-scoped
+- Phase 4 includes read-only TLS collection, a dedicated cluster-scoped
   credential lifecycle, authenticated tenant-derived ingestion, idempotent
   PostgreSQL persistence, periodic scheduling/retries, least-privilege
-  collector RBAC, and health freshness in the dashboard. Local validation is
-  recorded in the master plan. Live disposable-cluster verification remains
-  pending, so Phase 4 is not complete.
+  collector RBAC, and health freshness in the dashboard. PR #44 also ensures
+  projected service-account token rotation is handled without restarting the
+  collector. Local and GitHub CI validation passed. Live disposable-cluster
+  verification remains pending, so Phase 4 is not complete.
 
 Not built / still blocked:
 - Production identity provider configuration, user/role provisioning,
