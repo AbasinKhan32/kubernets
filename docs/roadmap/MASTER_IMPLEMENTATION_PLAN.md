@@ -1,8 +1,9 @@
 # KubeService Report — Master Implementation Plan
 
-Audit snapshot: 2027-01-01. `main` is at
-`01efdcdbe0981f8b399c03e88ee3c7e130f8b75b`; PRs #42–#44 are merged. PR #44
-adds per-request projected service-account token reload. Phase 4 is not
+Audit snapshot: 2027-01-01 (after PR #45). `main` is at
+`798c9bca52afdfc10fdacfdbcbc28b3fc5818309`; PRs #42–#45 are merged.
+PR #44 adds per-request projected service-account token reload; PR #45
+synchronizes this roadmap with that merged work. Phase 4 is not
 production-deployed; live disposable-cluster verification remains pending.
 
 ## Status summary
@@ -18,11 +19,17 @@ product modules. Production readiness is **BLOCKED** by the unselected
 identity-provider decision, pending live-cluster verification, unfinished
 later-module behavior, and unconfigured production infrastructure.
 
-Evidence checked: `origin/main` at `01efdcd`, PRs #1–#44 (all merged),
-Phase 4 PR #43 Actions run 53149639286, PR #44 Actions run 53151818533, and
-post-merge main Actions run 53156465597 (all nine jobs succeeded). The main
-branch API reports `protected=true` and the same eight required status
-contexts. No branch protection or required check was changed.
+Evidence checked: upstream `main` at
+`798c9bca52afdfc10fdacfdbcbc28b3fc5818309`; PRs #42–#45 are merged.
+Phase 4 PR #43 Actions run 53149639286, PR #44 Actions run 53151818533,
+PR #45 Actions run 53157025833, and post-merge main Actions run 53157308611
+all completed successfully (nine jobs per run). The upstream main branch
+listing reports `protected=true`; the fork `AbasinKhan32/kubernets` main
+points to the same commit. There are no open upstream pull requests or
+issues. This documentation audit did not change branch protection or
+required checks; the administrator-only protection endpoint was not
+accessible to the audit connection (HTTP 403), so the existing owner-verified
+eight required contexts remain the last complete evidence.
 
 ## Phase inventory
 
