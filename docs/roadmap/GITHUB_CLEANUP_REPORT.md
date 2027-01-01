@@ -1,6 +1,8 @@
 # GitHub Cleanup Report
 
-Audit date: 2027-01-01. Repository: `hamadalikhan8770/kubernets`.
+Historical audit snapshot: 2027-01-01, at `f9fcc6e` before PR #42 merged.
+Repository: `hamadalikhan8770/kubernets`. Branch and PR statuses below
+describe that snapshot, not current GitHub state.
 
 ## Findings
 
@@ -29,22 +31,23 @@ Audit date: 2027-01-01. Repository: `hamadalikhan8770/kubernets`.
 | Remote `arena/...` branch | Retained pending delivery | Its commits are merged, but deleting a remote ref is deferred until the current PR has been published and verified. |
 | Required workflows/scans | Retained | Existing CI, secret scan, vulnerability scan, database checks, Docker, Helm and shell/PowerShell tests remain enabled. |
 | Branch protection | Unchanged | Dedicated GitHub API response was 404; no bypass or weakening was attempted. |
-| Repository files | Corrected in current feature branch | README/project state and Compose host-port guidance are being updated; these changes are not yet on `main`. |
+| Repository files | Being corrected in the feature branch at snapshot time | README/project state and Compose host-port guidance were being updated; those changes were not yet on `main` at this audit. |
 
 ## Cleanup boundaries
 
 No merged PRs, tags, commits, main branch, database volumes, workflows or
-historical runs were removed. The current workspace is on
-`feature/oidc-modules-audit`; its changes must be reviewed and merged through
-normal protected PR checks. Linear and Notion were not updated because this
-session has no connected write integration for those systems.
+historical runs were removed. At snapshot time, the workspace was on
+`feature/oidc-modules-audit`; its changes were to be reviewed and merged
+through normal protected PR checks. Linear and Notion were not updated because
+that session had no connected write integration for those systems.
 
-## PR #42 follow-up (2027-01-01)
+## Historical PR #42 follow-up (snapshot at `f9fcc6e`, 2027-01-01)
 
-- PR #42 remains open as a draft against `main`, from the existing
+- At snapshot time, PR #42 was open as a draft against `main`, from the existing
   `AbasinKhan32/kubernets:feature/oidc-modules-audit` fork branch.
 - The original repository required a maintainer's approval before its fork
-  Actions run can execute. No approval was attempted from this account.
-- PR #42's branch and the `arena/1f56009f-kubernets` remote branch remain
-  intact; no remote refs, history, tags, workflows, or protections were
-  changed during this follow-up.
+  Actions run could execute. No approval was attempted from that audit
+  session.
+- At snapshot time, PR #42's branch and the `arena/1f56009f-kubernets` remote
+  branch were retained; no remote refs, history, tags, workflows, or
+  protections were changed during that follow-up.
