@@ -11,42 +11,44 @@ validation. Pricing is **provisional** and must not block development
 require explicit user approval.
 
 ## Current milestone
-**Current milestone (2027-01-01): Phase 5 (Module 2, configuration drift) is
-COMPLETE; Phase 6 (Module 3, upgrade readiness) is implemented in the change
-carrying this state forward, with acceptance completing on its review,
-CI, and merge.** PR #49
-completed the documented Deployment drift surface and merged as
-`086eb8fdae6f17246fd19d883baaee58f1c499d5`; its final head
-`dae5c3e7bbda9ed644e404ef8cf80e3082f7f0c2` passed all nine CI jobs in run
-`53172730865`. PR #50 then corrected the project-state, roadmap, and README
-records and merged as `9f296652f05bb03170614de86a5fac2cdd04445c`; its nine
-CI jobs passed in run `53173478671`. PR #51 refreshed the milestone record
-and merged as `6a4e2e6bf1c8f7a18c2b75dd7da7e2f06e3948b1` with all nine jobs
-successful. PR #48 remains closed as the superseded
-draft implementation; its commits are preserved in PR #49's history.
+**Current milestone (2027-01-01): Phase 6 (Module 3, Kubernetes upgrade
+readiness) is COMPLETE; Phase 7 (Module 4, security and reliability checks)
+is NOT STARTED.** PR #52 implemented the documented upgrade-readiness
+surface and merged as
+`1addd21707fd7f35bdb4ca77f15ccd7a409c2b3f`; its final tested head
+`1da5bd16447a26223c2bd8b04677a47e3ba6780f` passed all nine CI jobs in run
+`53179216804`. Post-merge `main` CI run `53179427973` also passed all
+nine jobs on the merge commit.
+
+Phase 5 (Module 2, configuration drift) remains COMPLETE via PR #49
+(merge commit `086eb8fdae6f17246fd19d883baaee58f1c499d5`, CI run
+`53172730865`, nine jobs successful). PR #50 and PR #51 corrected and
+synchronized the earlier project records. PR #48 remains closed as the
+superseded draft implementation; its commits are preserved in PR #49's
+history.
 
 Phase 4's read-only collector implementation and token-rotation fix are
 merged in PRs #43–#44, but live disposable-cluster verification remains
 **NOT VERIFIED** and Phase 4 is not production-complete. ADR-0001 remains
 Proposed: the production identity-provider choice, account provisioning, and
-real-provider login are still awaiting owner approval. Do not treat the
-completed Phase 5 drift module as proof that the overall product is production
+real-provider login are still awaiting owner approval. Do not treat completed
+Phase 5 or Phase 6 modules as proof that the overall product is production
 ready. See `docs/roadmap/MASTER_IMPLEMENTATION_PLAN.md` for phase evidence
 and acceptance criteria.
 
-**GitHub state after PR #51:** upstream `main` is
-`6a4e2e6bf1c8f7a18c2b75dd7da7e2f06e3948b1` (PR #51 merge commit; final head
-`756aed557f47fdbfbad3f48ebef78daa16c3474d`, all nine jobs successful).
-PR #50 merged before it as `9f296652f05bb03170614de86a5fac2cdd04445c`
-(head `76b590d6dc2f5dce14b5ca60dcc120a449714793`; CI run `53173478671`
-all nine jobs successful). The preceding Phase 5
-implementation PR #49 is merged at `086eb8fdae6f17246fd19d883baaee58f1c499d5`
-with all nine jobs successful on its exact head in run `53172730865`.
-PR #48 is closed, unmerged, and superseded by PR #49. The upstream branch
-listing reports `main` as protected. This audit could not retrieve the live
-required-check list (REST returned 404; GraphQL exposed no branch-protection
-rule nodes); the eight required-check names remain documented from the
-owner-verified KUB-46 record. No branch-protection settings were changed.
+**GitHub state after PR #52:** upstream `main` is
+`1addd21707fd7f35bdb4ca77f15ccd7a409c2b3f` (PR #52 merge commit). PR #52's
+final head is `1da5bd16447a26223c2bd8b04677a47e3ba6780f`; PR CI run
+`53179216804` and post-merge `main` run `53179427973` both completed
+with all nine jobs successful. PR #51 is merged at
+`6a4e2e6bf1c8f7a18c2b75dd7da7e2f06e3948b1`; PR #50 is merged at
+`9f296652f05bb03170614de86a5fac2cdd04445c`; PR #49 is merged at
+`086eb8fdae6f17246fd19d883baaee58f1c499d5`. PR #48 is closed, unmerged,
+and superseded by PR #49. The upstream branch listing reports `main` as
+protected. This audit could not retrieve the live required-check list (REST
+returned 404; GraphQL exposed no branch-protection rule nodes); the eight
+required-check names remain documented from the owner-verified KUB-46
+record. No branch-protection settings were changed.
 
 **Phase 5: COMPLETE.** Configuration drift for its documented Deployment
 surface merged in PR #49 (merge commit
