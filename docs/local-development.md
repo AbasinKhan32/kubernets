@@ -126,6 +126,9 @@ cd app; npm install; npm run dev
 | http://localhost:8080/api/v1/me (no token / Docker mode) | **401** `{"error":"unauthorized"}` — correct fail-closed behaviour, not a bug |
 | PostgreSQL | `localhost:5432` — admin `kubeservice` (migrations/setup only), runtime `kubeservice_app` (API only) |
 
+All of these are published on `127.0.0.1` only (PostgreSQL 5432, API 8080,
+emulator 9297) — reachable from this machine, never from the LAN.
+
 Verify by hand in PowerShell:
 
 ```powershell
@@ -294,9 +297,13 @@ instead and no store import happens. Host mode needs Go installed (see §1).
 - The admin/runtime split is preserved: migrations use admin `kubeservice`;
   the API only ever connects as restricted `kubeservice_app` (RLS-enforced by
   `tenanttx` connection-identity checks). Do not point the API at admin creds.
-- The emulator publishes on `127.0.0.1` only. The base compose publishes
-  PostgreSQL on `5432` for local access — keep this machine on trusted
-  networks/firewall posture; do not expose these ports beyond your PC.
+- **All published host ports are bound to `127.0.0.1` only**: PostgreSQL
+  (`127.0.0.1:5432`), API (`127.0.0.1:8080`) in `docker-compose.yml`, and the
+  emulator (`127.0.0.1:9297`) in `compose.local.yml`. Nothing is reachable
+  from your network/LAN. Internal service-to-service traffic (e.g. API →
+  PostgreSQL as `kubeservice_app` at `postgres:5432`) uses the Compose
+  network and is unaffected, as is the restricted runtime database role.
+  CI asserts the `127.0.0.1` bindings in the resolved Compose config.
 - No AWS account is created and no real AWS credential is needed or stored;
   never set real AWS keys in the shell that talks to the emulator (the
   scripts clear `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_PROFILE` for
@@ -337,6 +344,37 @@ instead and no store import happens. Host mode needs Go installed (see §1).
 | `deploy/docker/aws-emulator/Dockerfile` | Self-built emulator image per upstream Docker guide (telemetry off) |
 | `scripts/dev.ps1` / `stop.ps1` | Windows one-command start/stop (primary path) |
 | `scripts/dev.sh` / `stop.sh` | Linux/macOS equivalents |
+| `scripts/tests/test-local-password.ps1` | CI: PowerShell parse validation of `dev.ps1`/`stop.ps1` + `New-LocalPassword` length/charset/diversity tests (extracts the function from `dev.ps1` via AST) |
+| `scripts/tests/test-cognito-parsing.sh` | CI: tests `dev.sh`'s Cognito JSON parsing snippets against canned responses |
 | `.env.local.example` | Template/documentation for emulator + host-mode local values |
 | `app/package.json`, `app/app/*` | Minimal Next.js shell (`npm run dev|build|typecheck`) |
 | Generated (gitignored) | `.env`, `.env.local`, `app/.env.local`, `.aws-emulator/`, `.local/` |
+
+## 11. What CI validates (and what it cannot)
+
+CI validates statically/runtime-without-services — it does **not** replace
+running the stack on your PC:
+
+- **Both Compose configurations** are resolved with `docker compose config`
+  using dummy-only environment values (no services started, no real
+  credentials): `docker-compose.yml` alone, and
+  `docker-compose.yml` + `compose.local.yml` with the `emulator` profile.
+  Assertions pin the restricted `kubeservice_app` DSN, the absence of
+  `OIDC_*` in the base file, the emulator service/image, and
+  `host_ip: 127.0.0.1` published-port bindings.
+- **PowerShell scripts** are parse-checked by an actual PowerShell runtime
+  in CI (`pwsh`, job "PowerShell validation (parse + password test)"), and
+  `New-LocalPassword` — extracted from `dev.ps1` via its AST, so the shipped
+  code is what runs — is tested for length, character set `[0-9A-Za-z]` and
+  diversity across many samples. The same job runs
+  `scripts/tests/test-cognito-parsing.sh` against `dev.sh`'s Cognito JSON
+  parsing snippets.
+- The eight pre-existing required CI context names are unchanged; the new
+  PowerShell job is additional (the repo owner may add it to branch
+  protection's required contexts).
+
+CI cannot validate: Docker Desktop/WSL 2 behaviour, first-run image builds
+(including the emulator RPM download), Windows PowerShell 5.1 execution on
+your machine, or live sign-in against the emulator. The first
+`.\scripts\dev.ps1` run on your PC is the live test for those — it prints
+`[OK]`/`[WARN]`/`[FAIL]` per step so problems are visible immediately.

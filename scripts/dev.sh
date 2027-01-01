@@ -14,6 +14,7 @@
 set -u
 
 cd "$(dirname "$0")/.." || exit 1
+ROOT="$PWD"
 
 HOST_API=0; SKIP_FRONTEND=0; SKIP_EMULATOR=0; SKIP_MIGRATIONS=0
 for arg in "$@"; do
@@ -145,10 +146,6 @@ SEEDED=0
 aws_cog() { # $@ = cognito-idp args; stdout JSON or empty on error
   aws --endpoint-url "$ENDPOINT" cognito-idp "$@" 2>/dev/null
 }
-json_get() { # $1 = JSON on stdin, $2... = python expression over variable d
-  python3 -c "import sys,json; d=json.load(sys.stdin); print($2)" 2>/dev/null
-}
-
 if [ "$SKIP_EMULATOR" -eq 0 ]; then
   step "Waiting for AWS Emulator health ($ENDPOINT/__admin/health)"
   for _ in $(seq 1 30); do [ -f "$EMU_CA" ] && break; sleep 2; done
@@ -170,7 +167,7 @@ if [ "$SKIP_EMULATOR" -eq 0 ]; then
     export AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
     unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE
 
-    POOL_ID="$(aws_cog list-user-pools --max-results 60 | json_get x "[p['Id'] for p in d.get('UserPools',[]) if p.get('Name')=='kubeservice-local'][:1] or ['']" 2>/dev/null | tr -d "()[]' ") || true=$(aws_cog list-user-pools --max-results 60 | python3 -c "import sys,json; d=json.load(sys.stdin); m=[p['Id'] for p in d.get('UserPools',[]) if p.get('Name')=='kubeservice-local']; print(m[0] if m else '')" 2>/dev/null)"
+    POOL_ID="$(aws_cog list-user-pools --max-results 60 | python3 -c "import sys,json; d=json.load(sys.stdin); m=[p['Id'] for p in d.get('UserPools',[]) if p.get('Name')=='kubeservice-local']; print(m[0] if m else '')" 2>/dev/null)"
     if [ -z "$POOL_ID" ]; then
       POOL_ID="$(aws_cog create-user-pool --pool-name kubeservice-local | python3 -c "import sys,json; print(json.load(sys.stdin).get('UserPool',{}).get('Id',''))" 2>/dev/null)"
     fi

@@ -108,7 +108,8 @@ function New-LocalPassword([int]$Length = 24) {
         $buf = New-Object byte[] 1
         for ($i = 0; $i -lt $Length; $i++) {
             do { $rng.GetBytes($buf) } while ($buf[0] -ge 248)  # 248 = 62*4
-            [void]$sb.Append([char]$chars[int]$buf[0] % 62)
+            $index = [int]($buf[0] % 62)
+            [void]$sb.Append([char]$chars[$index])
         }
         return $sb.ToString()
     } finally { $rng.Dispose() }
