@@ -255,6 +255,27 @@ func TestIntegrationCollectorCredentialsAndIdempotentIngestion(t *testing.T) {
 			!strings.Contains(driftResponse.Body.String(), "registry.example/api:v2") {
 			t.Fatalf("images evidence missing from drift response: %s", driftResponse.Body.String())
 		}
+		// The same ingestion transaction must also store the
+		// default next-minor upgrade assessment for the collected
+		// server version (1.37.4 -> 1.38.0). Status is never
+		// blocked for this fixture; it is ready unless the
+		// catalog review-by warning applies at run time.
+		var upgradeCount int
+		var upgradeStatus, upgradeCurrent, upgradeTarget, upgradeDataset string
+		if err := super.QueryRow(`
+			SELECT count(*), coalesce(max(status), ''), coalesce(max(current_version), ''),
+			       coalesce(max(target_version), ''), coalesce(max(dataset_version), '')
+			  FROM upgrade_readiness
+			 WHERE cluster_id = $1 AND snapshot_collection_id = $2`,
+			clClusterAlpha, snapshot.CollectionID).Scan(&upgradeCount, &upgradeStatus,
+			&upgradeCurrent, &upgradeTarget, &upgradeDataset); err != nil {
+			t.Fatalf("read upgrade assessment: %v", err)
+		}
+		if upgradeCount != 1 || upgradeStatus == "blocked" || upgradeStatus == "unknown" ||
+			upgradeCurrent != "1.37.4" || upgradeTarget != "1.38.0" || upgradeDataset != "2026-12-31.1" {
+			t.Fatalf("ingestion upgrade assessment = count %d status %q current %q target %q dataset %q",
+				upgradeCount, upgradeStatus, upgradeCurrent, upgradeTarget, upgradeDataset)
+		}
 		if got := clDoCollectorRequest(t, healthMux, http.MethodGet,
 			"/api/v1/clusters/"+clClusterBeta+"/health", viewer, "").Code; got != http.StatusNotFound {
 			t.Fatalf("viewer cross-customer health status = %d, want 404", got)
@@ -515,7 +536,8 @@ func integrationCollectorSnapshot(t *testing.T) contract.Snapshot {
 		CollectionID:     collectionID,
 		CollectedAt:      time.Now().UTC(),
 		CollectorVersion: "integration-test",
-		Nodes:            []contract.Node{{Name: "node-1", Ready: false}},
+		ServerVersion:    "v1.37.4",
+		Nodes:            []contract.Node{{Name: "node-1", Ready: false, KubeletVersion: "v1.37.4"}},
 		Pods:             []contract.Pod{},
 		Deployments:      []contract.Deployment{},
 		Events:           []contract.Event{},

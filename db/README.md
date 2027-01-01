@@ -39,6 +39,12 @@ PostgreSQL schema for KubeService Report. Entities follow the Notion
   tenant-scoped Deployment configuration baselines (replicas, container
   images, env names, labels), drift finding lifecycle metadata/evidence,
   and deterministic snapshot ingestion ordering.
+- `migrations/000012_upgrade_readiness.{up,down}.sql` — Phase 6
+  upgrade-readiness assessments on the `000009` table: current
+  version, findings/evidence, dataset and snapshot provenance,
+  `warning` status, and idempotent (snapshot, target, dataset)
+  uniqueness. Rollback downgrades `warning` rows to `blocked`
+  before restoring the `000009` status check.
 - `tests/tenant_isolation.sql` — integration test proving provider
   isolation, customer scoping, blocked cross-tenant inserts, and
   append-only audit rows. Runs in one transaction, rolled back.
@@ -74,13 +80,14 @@ psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000008_audit_acto
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000009_module_data.up.sql
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000010_collector_persistence.up.sql
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000011_configuration_drift.up.sql
+psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/migrations/000012_upgrade_readiness.up.sql
 psql "$DATABASE_URL_ADMIN" -v ON_ERROR_STOP=1 -f db/tests/tenant_isolation.sql
-# rollback: apply the .down.sql files in reverse order (000011 -> 000001)
+# rollback: apply the .down.sql files in reverse order (000012 -> 000001)
 ```
 
 CI runs the same migration + test against a PostgreSQL 16 service
 container (job `DB migrations + tenant isolation`), including a
-rollback-and-reapply pass for migrations 000001–000011.
+rollback-and-reapply pass for migrations 000001–000012.
 
 ## Collector credential and snapshot isolation
 
@@ -189,5 +196,5 @@ sequence provides deterministic latest-snapshot ordering.
 
 OIDC login/token issuance (KUB-9), audit-writing middleware (KUB-10),
 configuration-drift coverage beyond the documented Deployment surface
-(other kinds, volumes, env values, remediation linkage), upgrade-readiness
-analysis, security/reliability checks, and reporting/remediation workflows.
+(other kinds, volumes, env values, remediation linkage),
+security/reliability checks, and reporting/remediation workflows.

@@ -258,11 +258,36 @@ for auth to be enabled; optional `OIDC_JWKS_URL`,
 is not configured, the server still starts, `/healthz` works, and
 protected routes fail closed with 401.
 
+Upgrade readiness (Phase 6, Module 3): collector snapshots that
+report an API server version are assessed for the next minor
+candidate in the ingestion transaction, against the embedded,
+versioned Kubernetes lifecycle/skew catalog
+(`internal/upgrade`; dataset `2026-12-31.1` from the official
+Kubernetes releases, patch-releases, version-skew-policy, and
+deprecation-guide pages, with a documented refresh procedure).
+Results are `ready`/`warning`/`blocked` (or `unknown` without a
+usable server version) with explainable findings, evidence,
+dataset provenance, and a read-time stale flag:
+
+```text
+GET  /api/v1/clusters/{id}/upgrade                 (reports.read)
+POST /api/v1/clusters/{id}/upgrade/evaluations     (provider.administer)
+```
+
+The POST body is optional (`{"target_version":"1.38"}` or
+`{"target_version":"1.38.0"}`); targets must not skip a minor
+version. Assessments cover version lifecycle and kubelet skew
+only: workload API usage, kube-proxy/control-plane component
+versions, admission webhooks, etcd, kubectl, and provider
+constraints are not collected and are published as unverified
+prerequisites on every result. See
+`docs/roadmap/PHASE_6_UPGRADE_READINESS_EXECUTION.md`.
+
 Not yet implemented: login/token issuance (tokens are verified,
 but there is no configured production login), product routes using
 the `data.write` permission, cluster write endpoints, general
-configuration drift beyond the Deployment replica baseline, upgrade
-readiness, security/reliability checks, and reports/remediation workflows.
+configuration drift beyond the Deployment replica baseline,
+security/reliability checks, and reports/remediation workflows.
 The collector pipeline is a separate machine-authenticated path; it does
 not reuse OIDC user tokens. A real Kubernetes cluster and an approved
 identity provider are still required for end-to-end operational
@@ -280,7 +305,7 @@ go run ./services/api/cmd/server   # set OIDC_* env for protected routes
 
 PostgreSQL integration tests for `internal/tenanttx` and
 `internal/clusters` run against a real PostgreSQL 16 with
-migrations 000001-000011 applied (see `db/README.md`). Both
+migrations 000001-000012 applied (see `db/README.md`). Both
 suites reseed the same tables, so run the packages serially
 (`-p 1`) when executing them together:
 

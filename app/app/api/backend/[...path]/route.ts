@@ -15,6 +15,11 @@ function allowedApiPath(parts: string[]): string | null {
       parts[2] === "clusters" && clusterIDPattern.test(parts[3]) && moduleNames.has(parts[4])) {
     return `/api/v1/clusters/${parts[3]}/${parts[4]}`;
   }
+  if (parts.length === 6 && parts[0] === "api" && parts[1] === "v1" &&
+      parts[2] === "clusters" && clusterIDPattern.test(parts[3]) &&
+      parts[4] === "upgrade" && parts[5] === "evaluations") {
+    return `/api/v1/clusters/${parts[3]}/upgrade/evaluations`;
+  }
   return null;
 }
 
@@ -31,7 +36,10 @@ export async function POST(
   context: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
   const { path } = await context.params;
-  if (path[path.length - 1] !== "drift-baselines") {
+  const isBaselineCreation = path[path.length - 1] === "drift-baselines";
+  const isUpgradeEvaluation =
+    path[path.length - 1] === "evaluations" && path[path.length - 2] === "upgrade";
+  if (!isBaselineCreation && !isUpgradeEvaluation) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
   return proxy(request, path, "POST");

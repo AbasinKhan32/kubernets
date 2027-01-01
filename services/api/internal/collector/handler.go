@@ -16,6 +16,7 @@ import (
 
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/drift"
 	"github.com/hamadalikhan8770/kubernets/services/api/internal/tenanttx"
+	"github.com/hamadalikhan8770/kubernets/services/api/internal/upgrade"
 	"github.com/hamadalikhan8770/kubernets/services/collector/contract"
 )
 
@@ -150,8 +151,17 @@ func (h *Handler) Ingest(w http.ResponseWriter, r *http.Request) {
 				if !strings.EqualFold(latestCollectionID, snapshot.CollectionID) {
 					return nil
 				}
-				return drift.EvaluateSnapshot(r.Context(), tx, scope.ProviderID,
+				if err := drift.EvaluateSnapshot(r.Context(), tx, scope.ProviderID,
+					scope.CustomerID, scope.ClusterID, snapshot); err != nil {
+					return err
+				}
+				// Upgrade readiness for the default next-minor
+				// candidate, in the same transaction. Snapshots
+				// without a server version are skipped by the
+				// evaluator.
+				_, _, _, err := upgrade.EvaluateSnapshot(r.Context(), tx, scope.ProviderID,
 					scope.CustomerID, scope.ClusterID, snapshot)
+				return err
 			}
 
 			var same bool

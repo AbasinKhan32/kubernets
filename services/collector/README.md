@@ -1,7 +1,8 @@
 # KubeService cluster-health collector
 
-The collector performs read-only Kubernetes API requests for nodes,
-namespaces, pods, deployments, and events. It never requests Secret objects
+The collector performs read-only Kubernetes API requests for the
+API server version (`/version`), nodes, namespaces, pods,
+deployments, and events. It never requests Secret objects
 or performs Kubernetes writes. It creates a bounded versioned health
 snapshot and sends it to the KubeService ingestion endpoint.
 Deployment entries include the requested replica count (`spec.replicas`),
@@ -12,6 +13,14 @@ absent from the snapshot contract by design; init/ephemeral containers and
 volumes are not collected. Collection remains get/list only under the
 existing RBAC — no Secret or ConfigMap access was added.
 
+For upgrade readiness (Phase 6) the snapshot also carries the API
+server `gitVersion` from `/version` (`server_version`, best-effort:
+an unreadable or unrecognised version leaves it empty rather than
+failing collection) and each node's `kubeletVersion` from
+`status.nodeInfo` (`kubelet_version`). The Helm ClusterRole grants
+exactly one non-resource URL for this, `get` on `/version`; no new
+resource permissions were added.
+
 ## Runtime configuration
 
 In-cluster deployments use the projected service-account token and CA at
@@ -20,7 +29,8 @@ Kubernetes API request, so token rotation takes effect without restarting the
 collector. `KUBERNETES_BEARER_TOKEN` remains supported for controlled local
 development and tests; when set, it takes precedence over the token file.
 The Helm chart grants only `get` and `list` on nodes, namespaces, pods,
-deployments, and events. The KubeService machine
+deployments, and events, plus `get` on the non-resource `/version`
+endpoint. The KubeService machine
 credential must be provisioned separately and referenced as an existing
 Kubernetes Secret; the chart never contains credential contents.
 

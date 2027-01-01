@@ -301,6 +301,10 @@ if (!$SkipMigrations -and $pgReady) {
             if ($driftSchema -eq 'yes' -and ($migrationFiles.Name -contains '000011_configuration_drift.up.sql')) {
                 Invoke-Psql -Sql "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('000011_configuration_drift') ON CONFLICT (version) DO NOTHING;" | Out-Null
             }
+            $upgradeSchema = Invoke-Psql -Capture -Sql "SELECT CASE WHEN (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'upgrade_readiness' AND column_name IN ('current_version', 'dataset_version', 'snapshot_collection_id', 'snapshot_collected_at', 'findings', 'evidence')) = 6 THEN 'yes' ELSE 'no' END;"
+            if ($upgradeSchema -eq 'yes' -and ($migrationFiles.Name -contains '000012_upgrade_readiness.up.sql')) {
+                Invoke-Psql -Sql "INSERT INTO public.local_dev_schema_migrations (version) VALUES ('000012_upgrade_readiness') ON CONFLICT (version) DO NOTHING;" | Out-Null
+            }
         }
         $applied = 0; $skipped = 0
         foreach ($f in $migrationFiles) {

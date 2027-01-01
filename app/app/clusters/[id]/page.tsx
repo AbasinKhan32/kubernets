@@ -32,6 +32,37 @@ type DriftBaseline = {
   }[];
 };
 
+type UpgradeFinding =
+  | string
+  | { code?: string; severity?: string; title?: string; detail?: string };
+
+type UpgradeAssessment = {
+  id: string;
+  current_version?: string;
+  target_version?: string;
+  status: string;
+  findings?: UpgradeFinding[];
+  blockers?: unknown;
+  evidence?: {
+    current_status?: string;
+    target_status?: string;
+    kubelet_minor_versions?: string[];
+    unverified_prerequisites?: string[];
+    limitations?: string[];
+  };
+  dataset_version?: string;
+  evaluated_at: string;
+  snapshot_collected_at?: string | null;
+  stale?: boolean;
+};
+
+function upgradeFindingText(finding: UpgradeFinding): string {
+  if (typeof finding === "string") return finding;
+  const severity = finding.severity ? `${finding.severity} — ` : "";
+  const title = finding.title || finding.code || "Finding";
+  return `${severity}${title}${finding.detail ? `: ${finding.detail}` : ""}`;
+}
+
 function isSnapshotDeployment(
   value: unknown,
 ): value is { namespace: string; name: string; desired: number; containers?: unknown; labels?: unknown } {
@@ -86,6 +117,9 @@ export default function ClusterHealthPage({ params }: { params: Promise<{ id: st
   const [isProviderAdmin, setIsProviderAdmin] = useState(false);
   const [savingBaseline, setSavingBaseline] = useState(false);
   const [baselineError, setBaselineError] = useState("");
+  const [upgradeAssessments, setUpgradeAssessments] = useState<UpgradeAssessment[]>([]);
+  const [evaluatingUpgrade, setEvaluatingUpgrade] = useState(false);
+  const [upgradeError, setUpgradeError] = useState("");
 
   useEffect(() => {
     void params.then((value) => setId(value.id));
@@ -124,6 +158,9 @@ export default function ClusterHealthPage({ params }: { params: Promise<{ id: st
             const key = module === "upgrade" ? "upgrade" : module;
             const value = (payload as Record<string, ModuleItem[]>)[key] || [];
             nextModules[module] = value;
+            if (module === "upgrade") {
+              setUpgradeAssessments(value as unknown as UpgradeAssessment[]);
+            }
           }
         }
         setModuleData(nextModules);
@@ -173,6 +210,41 @@ export default function ClusterHealthPage({ params }: { params: Promise<{ id: st
       setBaselineError(cause instanceof Error ? cause.message : "Unable to save the configuration baseline.");
     } finally {
       setSavingBaseline(false);
+    }
+  }
+
+  async function evaluateUpgrade() {
+    setEvaluatingUpgrade(true);
+    setUpgradeError("");
+    try {
+      const response = await fetch(`/api/backend/api/v1/clusters/${encodeURIComponent(id)}/upgrade/evaluations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const payload = (await response.json()) as { assessment?: UpgradeAssessment; error?: string };
+      if (!response.ok || !payload.assessment) {
+        throw new Error(
+          payload.error === "server_version_unavailable"
+            ? "The latest collector snapshot has no API server version; upgrade readiness cannot be assessed yet."
+            : payload.error === "no_snapshot"
+              ? "No collector snapshot has been received for this cluster yet."
+              : "Unable to evaluate upgrade readiness.",
+        );
+      }
+      const listResponse = await fetch(`/api/backend/api/v1/clusters/${encodeURIComponent(id)}/upgrade`, {
+        cache: "no-store",
+      });
+      if (listResponse.ok) {
+        const listPayload = (await listResponse.json()) as { upgrade?: UpgradeAssessment[] };
+        setUpgradeAssessments(listPayload.upgrade || []);
+      } else {
+        setUpgradeAssessments((current) => [payload.assessment as UpgradeAssessment, ...current]);
+      }
+    } catch (cause: unknown) {
+      setUpgradeError(cause instanceof Error ? cause.message : "Unable to evaluate upgrade readiness.");
+    } finally {
+      setEvaluatingUpgrade(false);
     }
   }
 
@@ -247,7 +319,72 @@ export default function ClusterHealthPage({ params }: { params: Promise<{ id: st
               {baselineError ? <p className="error">{baselineError}</p> : null}
             </>
           ) : null}
-          {(moduleData[key] || []).length === 0 ? (
+          {key === "upgrade" ? (
+            <>
+              {upgradeAssessments.length === 0 ? (
+                <p className="muted">
+                  No upgrade readiness assessment is recorded yet. Assessments are created from collector
+                  snapshots that report the API server version.
+                </p>
+              ) : (
+                <ul>
+                  {upgradeAssessments.slice(0, 3).map((item) => {
+                    const findings: UpgradeFinding[] = Array.isArray(item.findings)
+                      ? item.findings
+                      : Array.isArray(item.blockers)
+                        ? (item.blockers as UpgradeFinding[])
+                        : [];
+                    return (
+                      <li key={item.id}>
+                        <div>
+                          <strong>
+                            {item.current_version || "unknown current"} → {item.target_version || "no candidate"}
+                          </strong>{" "}
+                          — {item.status}
+                          {item.stale ? " — stale" : ""}
+                        </div>
+                        <div className="muted">
+                          Evaluated {new Date(item.evaluated_at).toLocaleString()}
+                          {item.snapshot_collected_at
+                            ? ` · snapshot ${new Date(item.snapshot_collected_at).toLocaleString()}`
+                            : ""}
+                          {` · dataset ${item.dataset_version || "legacy"}`}
+                          {item.evidence?.kubelet_minor_versions?.length
+                            ? ` · kubelet minors ${item.evidence.kubelet_minor_versions.join(", ")}`
+                            : ""}
+                        </div>
+                        {findings.length ? (
+                          <ul>
+                            {findings.map((finding, findingIndex) => (
+                              <li key={findingIndex}>{upgradeFindingText(finding)}</li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <div className="muted">No blocker or warning findings in the collected version evidence.</div>
+                        )}
+                        {item.evidence?.unverified_prerequisites?.length ? (
+                          <div className="muted">
+                            Not verified from collected evidence: {item.evidence.unverified_prerequisites.join(" ")}
+                          </div>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {isProviderAdmin ? (
+                <>
+                  <p className="muted">Manual evaluation assesses the next minor against the latest snapshot.</p>
+                  <button className="button secondary" onClick={() => void evaluateUpgrade()} disabled={evaluatingUpgrade || !health?.has_snapshot}>
+                    {evaluatingUpgrade ? "Evaluating…" : "Evaluate next minor"}
+                  </button>
+                </>
+              ) : null}
+              {upgradeError ? <p className="error">{upgradeError}</p> : null}
+            </>
+          ) : null}
+          {key !== "upgrade" ? (
+            (moduleData[key] || []).length === 0 ? (
             <p className="muted">No {title.toLowerCase()} findings are currently recorded.</p>
           ) : (
             <ul>
@@ -265,7 +402,8 @@ export default function ClusterHealthPage({ params }: { params: Promise<{ id: st
                 </li>
               ))}
             </ul>
-          )}
+          )
+          ) : null}
         </section>
       ))}
     </main>
