@@ -136,10 +136,43 @@ jobs:
             echo "::error::docker-compose.yml must not define OIDC_* variables"
             exit 1
           fi
+          # Published host ports must be localhost-only (127.0.0.1):
+          # postgres + api in the base file. Internal service-to-service
+          # communication is unaffected (Compose network, not host ports).
+          test "$(grep -c 'host_ip: 127.0.0.1' /tmp/compose-resolved.yml)" -ge 2
+          # Combined local configuration must also resolve (dummy env
+          # only, no services started): base + compose.local.yml with
+          # the emulator profile active.
+          docker compose -f docker-compose.yml -f compose.local.yml --profile emulator config > /tmp/compose-local-resolved.yml
+          grep -q "aws-emulator" /tmp/compose-local-resolved.yml
+          grep -q "kubeservice-aws-emulator:local" /tmp/compose-local-resolved.yml
+          grep -q "postgres://kubeservice_app:" /tmp/compose-local-resolved.yml
+          test "$(grep -c 'host_ip: 127.0.0.1' /tmp/compose-local-resolved.yml)" -ge 3
       - name: Build API image
         run: docker build -f services/api/Dockerfile -t kubeservice-api:ci .
       - name: Build collector image
         run: docker build -f services/collector/Dockerfile -t kubeservice-collector:ci .
+
+  powershell-validation:
+    # Actual PowerShell runtime validation (not static review):
+    # parse-checks both Windows scripts and behaviour-tests the
+    # New-LocalPassword generator. New job — existing required
+    # context names above are unchanged. Also runs the dev.sh
+    # Cognito JSON-parsing snippet tests (bash + python3).
+    name: PowerShell validation (parse + password test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure PowerShell (pwsh) is available
+        run: |
+          if ! command -v pwsh >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq powershell
+          fi
+          pwsh --version
+      - name: Parse-check dev.ps1/stop.ps1 and test New-LocalPassword
+        run: pwsh -NoProfile -File scripts/tests/test-local-password.ps1
+      - name: Test dev.sh Cognito JSON parsing snippets
+        run: ./scripts/tests/test-cognito-parsing.sh
 
   helm:
     name: Helm lint + template (collector chart)
