@@ -68,8 +68,8 @@ resolve/reopen lifecycle, and dashboard visibility are covered by
 deterministic Go unit tests, fake-API collector tests, and PostgreSQL 16
 integration tests; no Kubernetes cluster was used. Phase 4 live-cluster
 verification remains NOT VERIFIED, and the production identity-provider
-decision remains pending; Phase 6 upgrade readiness is implemented in
-the change carrying this state forward.
+decision remains pending; Phase 6 upgrade readiness is COMPLETE via PR #52;
+Phase 7 security and reliability checks are NOT STARTED.
 
 **Repository and engineering foundation: COMPLETE** (KUB-5 scaffold → KUB-6 CI/protection → KUB-7 Docker/Helm → KUB-8 tenant schema → KUB-37/KUB-38/KUB-39 security corrections).
 **Authentication and multi-tenancy foundations: COMPLETE** (KUB-41 JWT/JWKS → KUB-40 middleware → KUB-43 tenant context → KUB-44 connection identity → KUB-42 RBAC → KUB-45 evaluation → KUB-47 hardening; branch protection completed under KUB-46). **KUB-9 (parent epic) is PARKED** in Linear (Todo, unstarted, unassigned; sub-issues proceed as separately approved phases). **Phase 1 (KUB-49): COMPLETE** — server PostgreSQL pool from `DATABASE_URL` (fail-closed 503 degradation, no privileged fallback) + first tenant-scoped read-only route `GET /api/v1/clusters` (`reports.read` + `tenanttx.WithTxReadOnly`, one fixed static SELECT with no bind parameters or request-controlled interpolation, real PostgreSQL 16 integration tests in the required CI job).
@@ -161,7 +161,7 @@ Completed:
   The emulator custom-claims
   limitation documented (see `docs/local-development.md`).
 
-Current upstream capabilities (PRs #42–#51 merged; Phase 6 in this change):
+Current upstream capabilities (PRs #42–#52 merged):
 - Frontend has cluster list/detail UI and server-side PKCE callback/session
   scaffolding. It requires selected-provider environment configuration and
   lacks real-provider E2E validation.
@@ -194,7 +194,7 @@ Current Phase 5 implementation (merged in PR #49, successor to draft PR #48):
   merged as `086eb8f…` with CI run `53172730865` passing all nine jobs on
   final head `dae5c3e…`.
 
-Current Phase 6 implementation (in this change; see
+Phase 6 implementation (COMPLETE; merged in PR #52; see
 `docs/roadmap/PHASE_6_UPGRADE_READINESS_EXECUTION.md`):
 - Collector snapshots now carry the API server version (`/version`
   gitVersion, best-effort) and per-node kubelet versions — additive,
@@ -214,7 +214,11 @@ Current Phase 6 implementation (in this change; see
   admission webhooks, etcd, kubectl, and provider constraints are
   not collected and are published as unverified prerequisites on
   every assessment. Phase 4 live-cluster verification remains
-  NOT VERIFIED; no cluster was used.
+  NOT VERIFIED; no cluster was used. Phase 6 acceptance is COMPLETE:
+  PR #52 merged as `1addd21707fd7f35bdb4ca77f15ccd7a409c2b3f`; final PR head
+  `1da5bd16447a26223c2bd8b04677a47e3ba6780f` passed nine jobs in run
+  `53179216804`, and post-merge `main` run `53179427973` passed nine jobs.
+  Phase 7 remains NOT STARTED.
 
 Not built / still blocked:
 - Production identity provider configuration, user/role provisioning,
