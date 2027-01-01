@@ -11,14 +11,16 @@ validation. Pricing is **provisional** and must not block development
 require explicit user approval.
 
 ## Current milestone
-**Phase 4 status (2027-01-01): local implementation and validation passed;
-live-cluster verification remains pending.** Branch
-`phase-4/collector-persistence` implements the read-only collector,
-cluster-scoped credentials, tenant-derived PostgreSQL snapshot ingestion,
-idempotent delivery/scheduling, and health freshness in the API/dashboard.
-It is not merged or production-deployed. The current `kind-aegis-test` context
-was not used because deployment authorization was not confirmed. The human
-identity provider remains unselected, and Modules 2–5 remain incomplete.
+**Phase 4 status (2027-01-01): implementation merged and CI passed;
+live-cluster verification remains pending.** PR #43 (`474a6ae`) merged the
+read-only collector, cluster-scoped credentials, tenant-derived PostgreSQL
+snapshot ingestion, idempotent delivery/scheduling, and health freshness in
+the API/dashboard. Follow-up branch `fix/collector-token-rotation` reloads the
+projected service-account token for each Kubernetes API request and remains
+unmerged. The phase is not production-deployed. The current
+`kind-aegis-test` context was not used because deployment authorization was
+not confirmed. The human identity provider remains unselected, and Modules
+2–5 remain incomplete.
 See `docs/roadmap/MASTER_IMPLEMENTATION_PLAN.md` for evidence and acceptance
 criteria.
 

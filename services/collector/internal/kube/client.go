@@ -25,6 +25,7 @@ var namespacePattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 type Config struct {
 	APIURL      string
 	BearerToken string
+	TokenFile   string
 	CAFile      string
 }
 
@@ -35,9 +36,10 @@ type Deployment = contract.Deployment
 type Event = contract.Event
 
 type Client struct {
-	apiURL string
-	token  string
-	http   *http.Client
+	apiURL    string
+	token     string
+	tokenFile string
+	http      *http.Client
 }
 
 func ConfigFromEnv() (Config, error) {
@@ -47,15 +49,12 @@ func ConfigFromEnv() (Config, error) {
 	}
 	cfg.BearerToken = strings.TrimSpace(os.Getenv("KUBERNETES_BEARER_TOKEN"))
 	if cfg.BearerToken == "" {
-		tokenFile := strings.TrimSpace(os.Getenv("KUBERNETES_TOKEN_FILE"))
-		if tokenFile == "" {
-			tokenFile = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+		cfg.TokenFile = strings.TrimSpace(os.Getenv("KUBERNETES_TOKEN_FILE"))
+		if cfg.TokenFile == "" {
+			cfg.TokenFile = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 		}
-		token, err := os.ReadFile(tokenFile)
-		if err == nil {
-			cfg.BearerToken = strings.TrimSpace(string(token))
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return Config{}, errors.New("unable to read Kubernetes service-account token file")
+		if _, err := readServiceAccountToken(cfg.TokenFile); err != nil {
+			return Config{}, err
 		}
 	}
 	if cfg.CAFile == "" {
@@ -69,7 +68,7 @@ func ConfigFromEnv() (Config, error) {
 	if cfg.APIURL == "" {
 		return Config{}, errors.New("KUBERNETES_API_URL is required")
 	}
-	if cfg.BearerToken == "" {
+	if cfg.BearerToken == "" && cfg.TokenFile == "" {
 		return Config{}, errors.New("Kubernetes bearer token is required")
 	}
 	if _, err := parseAPIURL(cfg.APIURL); err != nil {
@@ -83,7 +82,7 @@ func New(cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(cfg.BearerToken) == "" {
+	if strings.TrimSpace(cfg.BearerToken) == "" && strings.TrimSpace(cfg.TokenFile) == "" {
 		return nil, errors.New("Kubernetes bearer token is required")
 	}
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
@@ -102,8 +101,9 @@ func New(cfg Config) (*Client, error) {
 		tlsConfig.RootCAs = pool
 	}
 	return &Client{
-		apiURL: strings.TrimRight(apiURL.String(), "/"),
-		token:  strings.TrimSpace(cfg.BearerToken),
+		apiURL:    strings.TrimRight(apiURL.String(), "/"),
+		token:     strings.TrimSpace(cfg.BearerToken),
+		tokenFile: strings.TrimSpace(cfg.TokenFile),
 		http: &http.Client{
 			Timeout:   20 * time.Second,
 			Transport: &http.Transport{TLSClientConfig: tlsConfig},
@@ -307,11 +307,15 @@ func (c *Client) get(ctx context.Context, path string, dst any) error {
 	if !allowedReadPath(path) {
 		return errors.New("Kubernetes resource is not approved for collection")
 	}
+	token, err := c.bearerToken()
+	if err != nil {
+		return err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.apiURL+path, nil)
 	if err != nil {
 		return errors.New("unable to create Kubernetes request")
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -329,6 +333,28 @@ func (c *Client) get(ctx context.Context, path string, dst any) error {
 		return fmt.Errorf("decode Kubernetes API %s response: %w", path, err)
 	}
 	return nil
+}
+
+func (c *Client) bearerToken() (string, error) {
+	if c.token != "" {
+		return c.token, nil
+	}
+	if c.tokenFile == "" {
+		return "", errors.New("Kubernetes bearer token is required")
+	}
+	return readServiceAccountToken(c.tokenFile)
+}
+
+func readServiceAccountToken(path string) (string, error) {
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return "", errors.New("unable to read Kubernetes service-account token")
+	}
+	token := strings.TrimSpace(string(contents))
+	if token == "" {
+		return "", errors.New("Kubernetes service-account token is empty")
+	}
+	return token, nil
 }
 
 func allowedReadPath(path string) bool {

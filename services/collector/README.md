@@ -8,8 +8,12 @@ snapshot and sends it to the KubeService ingestion endpoint.
 ## Runtime configuration
 
 In-cluster deployments use the projected service-account token and CA at
-Kubernetes' standard paths. The Helm chart grants only `get` and `list` on
-nodes, namespaces, pods, deployments, and events. The KubeService machine
+Kubernetes' standard paths. The projected token file is re-read for every
+Kubernetes API request, so token rotation takes effect without restarting the
+collector. `KUBERNETES_BEARER_TOKEN` remains supported for controlled local
+development and tests; when set, it takes precedence over the token file.
+The Helm chart grants only `get` and `list` on nodes, namespaces, pods,
+deployments, and events. The KubeService machine
 credential must be provisioned separately and referenced as an existing
 Kubernetes Secret; the chart never contains credential contents.
 

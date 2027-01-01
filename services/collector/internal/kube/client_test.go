@@ -93,6 +93,116 @@ func TestCollectUsesOnlyReadOnlyEndpoints(t *testing.T) {
 	}
 }
 
+func TestKubernetesTokenFileReloadedForEveryRequest(t *testing.T) {
+	tokenPath := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenPath, []byte("token-a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var receivedTokens []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedTokens = append(receivedTokens, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		_, _ = w.Write([]byte(`{"items":[]}`))
+	}))
+	defer server.Close()
+
+	client, err := New(Config{APIURL: server.URL, TokenFile: tokenPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response map[string]any
+	if err := client.get(context.Background(), "/api/v1/nodes", &response); err != nil {
+		t.Fatal(err)
+	}
+
+	replacement := filepath.Join(filepath.Dir(tokenPath), "token-replacement")
+	if err := os.WriteFile(replacement, []byte(" token-b \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, tokenPath); err != nil {
+		t.Fatalf("atomically replace token file: %v", err)
+	}
+
+	if err := client.get(context.Background(), "/api/v1/nodes", &response); err != nil {
+		t.Fatal(err)
+	}
+	if len(receivedTokens) != 2 {
+		t.Fatalf("received %d Kubernetes requests, want 2", len(receivedTokens))
+	}
+	if receivedTokens[0] != "token-a" || receivedTokens[1] != "token-b" {
+		t.Fatal("Kubernetes requests did not use the initial and rotated tokens in order")
+	}
+}
+
+func TestKubernetesRequestRejectsInvalidTokenFiles(t *testing.T) {
+	tempDir := t.TempDir()
+	missingPath := filepath.Join(tempDir, "missing-token")
+	directoryPath := filepath.Join(tempDir, "token-directory")
+	if err := os.Mkdir(directoryPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	emptyPath := filepath.Join(tempDir, "empty-token")
+	if err := os.WriteFile(emptyPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("request reached Kubernetes without a usable token")
+	}))
+	defer server.Close()
+
+	for _, test := range []struct {
+		name string
+		path string
+	}{
+		{name: "missing", path: missingPath},
+		{name: "unreadable", path: directoryPath},
+		{name: "empty", path: emptyPath},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client, err := New(Config{APIURL: server.URL, TokenFile: test.path})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := client.get(context.Background(), "/api/v1/nodes", &map[string]any{}); err == nil {
+				t.Fatal("request accepted an invalid token file")
+			} else if strings.Contains(err.Error(), test.path) {
+				t.Fatal("token-file path leaked in error")
+			}
+		})
+	}
+}
+
+func TestConfigFromEnvPreservesBearerTokenFallback(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer local-env-token" {
+			t.Error("authorization header did not use the configured environment token")
+		}
+		_, _ = w.Write([]byte(`{"items":[]}`))
+	}))
+	defer server.Close()
+
+	t.Setenv("KUBERNETES_API_URL", server.URL)
+	t.Setenv("KUBERNETES_BEARER_TOKEN", " local-env-token ")
+	t.Setenv("KUBERNETES_TOKEN_FILE", filepath.Join(t.TempDir(), "unused-token"))
+	t.Setenv("KUBERNETES_CA_FILE", "")
+
+	config, err := ConfigFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.BearerToken != "local-env-token" || config.TokenFile != "" {
+		t.Fatal("environment bearer-token fallback was not selected")
+	}
+	client, err := New(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.get(context.Background(), "/api/v1/nodes", &map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSecretCollectionIsForbidden(t *testing.T) {
 	client := &Client{apiURL: "http://example.invalid", token: "test"}
 	if err := client.get(context.Background(), "/api/v1/namespaces/default/secrets", nil); err == nil {
